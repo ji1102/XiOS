@@ -37,7 +37,11 @@
 2. 在 [ChatGPT 安卓版](https://play.google.com/store/apps/details?id=com.openai.chatgpt)新建普通对话，粘贴摘要，补上要讨论的问题。确认手机上能看到这段文字后即可关机。回到电脑时，把手机上确定的结论带回项目对话。
 3. 在 [Devin 安卓版](https://play.google.com/store/apps/details?id=ai.cognition.devin)或[网页版](https://app.devin.ai/)用原账号打开「连接 Codex」，找到以「熹云-26」开头的回复。该次测试对应提交 `ae0c6221c21b`，以后更新文档会改变提交编号。查看历史消息即可验证消息同步。
 
-[Devin 云端会话](https://docs.devin.ai/work-with-devin/devin-handoff)已通过 GitHub 集成读到 XiOS 的私有仓库。仅验证了读取，没有委托编写代码。后续任务仍需确认授权、可用额度及付费边界。[Codex Cloud](https://help.openai.com/en/articles/20001545-using-codex-cloud)需要单独配置和验证。
+4. 在 ChatGPT 安卓版打开 Codex，新建云端任务并选择 `XiOS` 环境。历史验收回复的标识是「熹云-C26」。若只看到电脑名，先确认登录的是创建环境的账号，并切换到云端。可在[环境管理页](https://chatgpt.com/settings/codex-cloud)查看配置。
+
+[Codex Cloud](https://help.openai.com/en/articles/20001545-using-codex-cloud) 的 XiOS 环境仅本人可用，连接器只授权 `ji1102/XiOS`，默认分支为 `main`。已限制 Git 只能访问选定仓库。云端虚拟环境提供 Python 3.12、psutil 和 pyserial，供采样和模拟串口测试使用。硬件烧录、Windows 串口和屏幕效果仍需实机验证。
+
+[Devin 云端会话](https://docs.devin.ai/work-with-devin/devin-handoff)和 Codex Cloud 已分别读到私有仓库。两者独立运行，手机上选择其中一个即可，避免重复消耗额度。接近上限时先看[用量](https://chatgpt.com/settings/usage)，额度不足就等待重置，不开通自动充值或付费回退。
 
 **关机验收**　保存电脑上的工作并正常关机后，用手机移动数据打开私有仓库，记下 `main` 最新提交的前 7 位。若已核实仍有免费或赠送额度，在对应云端会话发送下方问题。比较回复和 GitHub 实时显示的编号，记录测试时间和结果。如果要求购买、充值或使用本地电脑，停止测试。仅查看历史消息无法证明关机后能执行新任务。
 
