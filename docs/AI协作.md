@@ -1,6 +1,8 @@
 # XiOS 的 AI 协作
 
-本轮仅新增 Gemini。Copilot 和其他调研过的服务均不加入。保留既有 Devin 协作安排，当前不派工。
+负责人决定产品和硬件，Codex 负责架构、教学和验收。设计复核优先用 Gemini 免费基础额度。Devin 本轮仅授权一项电脑端异常测试，Windows 上位机扩展和 V1.5 预研暂不派发。
+
+根据[Devin 赠送规则](https://docs.devin.ai/admin/billing/chatgpt)，标准云机扣赠送额度，GPT 推理使用已绑定的 ChatGPT 方案。先检查会话的免费标志、Normal 模式和[用量页](https://app.devin.ai/settings/usage)，不购买点数、不开付费回退。即使云机仍有余额，也要节省模型额度。
 
 ## 已验证的能力
 
@@ -19,18 +21,18 @@
 
 1. 从项目外的空目录运行 `agy`。本机未修改 PATH，Windows 默认用户安装位置为 `%LOCALAPPDATA%\agy\bin\agy.exe`。先用 `login --status`、`usage --json` 和 `models` 核实 Google 登录、剩余基础周额度和模型。遇到 API 密钥、按量计费、限额耗尽或无法核实的情况就停。
 2. 仅使用免费基础额度。每轮都用 `--settings` 显式设置 `useG1Credits` 为 `false`，不启用充值、加购或付费回退。该设置只作用于本次调用，不改变其他应用的账户设置。[免费套餐与超额使用](https://antigravity.google/docs/plans/) · [命令行设置](https://antigravity.google/docs/cli/reference/)
-3. 只发必要的脱敏文字。使用 `--no-server`、`--disable-slash-commands` 和严格的 `toolPermission` 策略 `strict`。在同一份设置的 `permissions.deny` 中拒绝 `read_file(*)`、`write_file(*)`、`command(*)`、`unsandboxed(*)`、`read_url(*)`、`execute_url(*)` 和 `mcp(*)`。测试中 CLI 提示禁用斜杠命令时 `--mode plan` 不生效，权限限制依靠明确的拒绝规则。[权限说明](https://antigravity.google/docs/permissions/?tab=cli)
+3. 只发必要的脱敏文字。使用 `--no-server`、`--disable-slash-commands` 和严格的 `toolPermission` 策略 `strict`。在同一份设置的 `permissions.deny` 中拒绝 `read_file(*)`、`write_file(*)`、`command(*)`、`read_url(*)`、`execute_url(*)` 和 `mcp(*)`。CLI 提示旧规则 `unsandboxed(*)` 已无效，用 `command(*)` 拒绝命令执行。[权限说明](https://antigravity.google/docs/permissions/?tab=cli)
 4. 用 `--model` 指定基础额度覆盖的模型，实测为 `gemini-4-hydrogen-low`。用 `-p` 发送问题并以 `--output-format json` 读取结果。追问用 `--conversation` 指定刚才返回的会话 ID，避免续接无关聊天。检查两轮状态、标识和推理结果，结束后再看额度。不要在仓库保存会话 ID 或登录资料。[多轮调用](https://antigravity.google/docs/cli/headless/)
 
 ## 电脑关机后如何继续
 
 用有权限的 GitHub 账号在手机浏览器打开 [XiOS 私有仓库](https://github.com/ji1102/XiOS)，从首页进入[进度记录](进度.md)。手机能看到已推送的版本。关机后可继续讨论需求和验收方法，本机尚未推送的修改、Gemini CLI 和 USB 开发板需要回到电脑上使用。也可将下面这段摘要复制到手机上的新对话。
 
-> XiOS（熹）正在立项，尚未采购或编写程序。V1 总预算 500 元，宿舍免焊，选定微雪 ESP32-S3-Touch-LCD-3.5-C 带壳版（SKU 30934）。先用 USB 在实物屏幕上显示 Windows 的 CPU 和内存占用率，再结合实物学习。请只讨论需求和验收方法，不写代码、不派工、不付费、不上传文件。
+> XiOS（熹）V0.1 已有电脑预演和可编译固件，已下单待收货，目标为微雪 ESP32-S3-Touch-LCD-3.5-C。请先读 README 和进度记录，按最新状态讨论实物验收。只读，不派工、不付费。
 
 ### 安卓手机操作
 
-1. 关机前用手机相机或支持文字识别的扫码工具扫描下图，复制识别出的文字。二维码只包含上面一段摘要。项目进展变化后请以最新的进度记录为准。
+1. 优先使用上方摘要。下图保留立项时的旧摘要，项目状态以最新进度记录为准。
 
    ![XiOS 立项阶段的纯文字摘要](XiOS-Android.png)
 
