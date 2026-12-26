@@ -4,6 +4,7 @@
 #include "esp_lcd_panel_vendor.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
+#include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_random.h"
 #include "freertos/FreeRTOS.h"
@@ -12,6 +13,8 @@
 
 // 与旧机器人接线相同。启动后才读取 BOOT 按键。
 enum { MOSI = 10, SCK = 8, DC = 1, CS = 4, RST = 2, BL = 3, KEY = 9 };
+// 本机 240×240 屏排针朝右。交换坐标轴后，可见区域为第 80～319 列。
+enum { LCD_X_GAP = 320 - 240 };
 static esp_lcd_panel_handle_t panel;
 static esp_lcd_panel_io_handle_t io;
 static DMA_ATTR uint16_t strip[10][240];
@@ -38,6 +41,7 @@ static void screen_init(void)
     ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
     ESP_ERROR_CHECK(esp_lcd_panel_swap_xy(panel, true));
     ESP_ERROR_CHECK(esp_lcd_panel_mirror(panel, false, true));
+    ESP_ERROR_CHECK(esp_lcd_panel_set_gap(panel, LCD_X_GAP, 0));
     ESP_ERROR_CHECK(esp_lcd_panel_invert_color(panel, true));
     ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel, true));
 }
@@ -90,7 +94,10 @@ void app_main(void)
         if (now >= next) {
             scene(&pet, now, idle_tick(&idle, now, pet.phase == IDLE));
             refresh();
-            if (!next) ESP_ERROR_CHECK(gpio_set_level(BL, 1));
+            if (!next) {
+                ESP_ERROR_CHECK(gpio_set_level(BL, 1));
+                ESP_LOGI("xizai", "First frame sent: 240x240, x_gap=%d", LCD_X_GAP);
+            }
             next = now + 125;
         }
         vTaskDelay(pdMS_TO_TICKS(10));
