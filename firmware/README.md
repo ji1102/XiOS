@@ -41,9 +41,29 @@ idf.py -C firmware build
 
 后续只需最后一行。首次构建会联网下载锁定版本的组件。屏幕和电源初始化见 [board.cpp](main/board.cpp)，首版不启用摄像头、触摸、麦克风或联网。
 
+## 电脑预演
+
+已配置的 Windows 电脑直接双击仓库根目录的 [XiOS预演.cmd](../XiOS预演.cmd)。预演中的暂停和异常数据仅作用于内存串口。关掉窗口即可结束。电脑渲染验证了数值和状态，不能验证硬件方向、颜色或 USB 链路。
+
+换电脑时先按上文编译 ESP32-S3 固件以取得同一版本的 LVGL，再用普通 Windows 终端和本机 64 位 MinGW、CMake、Ninja 构建预演库。Python 也需为 64 位，包含 Tk 和[采集依赖](../README.md#在-windows-上试跑-v01)。在仓库根目录执行以下命令。
+
+```powershell
+cmake -S host/preview_native -B host/preview_native/build -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release
+cmake --build host/preview_native/build
+.\.venv\Scripts\python.exe host/preview_test.py
+.\.venv\Scripts\python.exe host/preview.py
+```
+
+改动 `monitor.c` 或 `dashboard.c` 后，关闭预演窗口，重新执行最后三行。预演库和板端固件分别编译。
+
 ## 到货后上板
+
+先保留出厂程序。准备好一根能传文件的 Type-C 线。接板前、接板后各运行一次 `.\.venv\Scripts\python.exe -m serial.tools.list_ports`，找出新增的 COM 口。此命令只列举端口。没有新增时先换数据线或直连电脑的 USB 口，勿猜端口号。
+
+微雪的[恢复说明与校验值](https://github.com/waveshareteam/ESP32-S3-Touch-LCD-3.5/blob/c7dc9f7877ae7533a2a2d71d1ad37fb1d87d01e6/firmware/README_ZH.md)标明 S3 3.5 和 3.5-C 共用此镜像。已在当前电脑的 `.local/recovery/firmware/` 准备好官方文件和中文说明。核对 `Get-FileHash .local/recovery/firmware/*.bin -Algorithm SHA256` 的结果。此文件是官方发行版，无法恢复某台设备的个性化设置。恢复会覆盖现有程序，验板时无需执行。不要混用微雪的合并镜像和 XiOS 单独的应用镜像。
 
 1. 核对型号，用能传数据的 USB 线直连电脑。先按[出厂说明](https://docs.waveshare.net/ESP32-S3-Touch-LCD-3.5/Instructions-For-Use/)验证画面、触摸和设备管理器中的 COM 口。记录板卡版本，确认已取得对应的出厂恢复固件和恢复步骤。未确认时保留出厂程序。
 2. 确定要覆盖出厂程序后，关闭串口监视器和采集程序。以下命令中的 COM5 都要换成实际端口。用本机快捷入口执行 `python .local/esp.py -p COM5 flash`。标准 ESP-IDF 终端使用 `idf.py -C firmware -p COM5 flash`。二选一。烧录包含引导程序、分区表和应用。
 3. 重启后检查端口，确认显示 WAITING。运行 `.\.venv\Scripts\python.exe host/monitor.py --port COM5`，检查两项占用率。打开和关闭常用程序，和任务管理器同框观察至少一分钟，记录变化趋势。采样时刻可能不同，无需逐帧完全相同。
 4. 额外测试时保持供电，按 Ctrl+C 停止发送，确认 3～4 秒后出现 STALE，再启动采集看能否恢复。连续一小时和三轮恢复留给 V1.0 验收。
+5. 和[预览图](../docs/V0.1-LVGL.png)对比，检查文字方向、左右镜像、CPU 青绿色和 RAM 浅蓝色、状态文字和条形图是否可辨。先前的出厂触摸和屏幕测试可帮助区分硬件问题与显示配置问题。

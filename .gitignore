@@ -8,3 +8,4 @@ firmware/sdkconfig
 firmware/sdkconfig.old
 firmware/vendor/
 /monitor_test.exe
+host/preview_native/build/
