@@ -35,9 +35,13 @@
    ![XiOS 立项阶段的纯文字摘要](XiOS-Android.png)
 
 2. 在 [ChatGPT 安卓版](https://play.google.com/store/apps/details?id=com.openai.chatgpt)新建普通对话，粘贴摘要，补上要讨论的问题。确认手机上能看到这段文字后即可关机。回到电脑时，把手机上确定的结论带回项目对话。
-3. 如需查看已有的 Devin 云端会话，用 [Devin 安卓版](https://play.google.com/store/apps/details?id=ai.cognition.devin)（发布者 Cognition AI）或[网页版](https://app.devin.ai/)登录原账号。核实额度前只查看已有记录，不新建、唤醒或续发任务。
+3. 在 [Devin 安卓版](https://play.google.com/store/apps/details?id=ai.cognition.devin)或[网页版](https://app.devin.ai/)用原账号打开「连接 Codex」，找到以「熹云-26」开头的回复。该次测试对应提交 `ae0c6221c21b`，以后更新文档会改变提交编号。查看历史消息即可验证消息同步。
 
-[Devin 云端会话](https://docs.devin.ai/work-with-devin/devin-handoff)在独立虚拟机中运行，云端只能处理已有权限访问的资料。如需 Devin 参与，先核实仓库访问权限、额度和派工范围。[Codex Cloud](https://help.openai.com/en/articles/20001545-using-codex-cloud)也支持从手机继续配置好的云端任务。两者均未为 XiOS 启动云端任务。
+[Devin 云端会话](https://docs.devin.ai/work-with-devin/devin-handoff)已通过 GitHub 集成读到 XiOS 的私有仓库。仅验证了读取，没有委托编写代码。后续任务仍需确认授权、可用额度及付费边界。[Codex Cloud](https://help.openai.com/en/articles/20001545-using-codex-cloud)需要单独配置和验证。
+
+**关机验收**　保存电脑上的工作并正常关机后，用手机移动数据打开私有仓库，记下 `main` 最新提交的前 7 位。若已核实仍有免费或赠送额度，在对应云端会话发送下方问题。比较回复和 GitHub 实时显示的编号，记录测试时间和结果。如果要求购买、充值或使用本地电脑，停止测试。仅查看历史消息无法证明关机后能执行新任务。
+
+> 只用当前云端环境和已有 GitHub 权限，读取 ji1102/XiOS 的 main 最新提交及 README.md，回复提交编号前 7 位和开发板 SKU。不修改文件、不派生任务、不连接本机、不付费。无法读取就说明原因并停止。
 
 ## 其他免费资源（仅留作调研记录）
 
