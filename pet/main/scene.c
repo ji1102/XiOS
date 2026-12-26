@@ -383,8 +383,9 @@ static void digit(int x, int n)
     }
 }
 
-static void clock_face(enum phase phase, int left)
+static void clock_face(const pet_t *p, int left)
 {
+    enum phase phase = p->phase;
     int t = (left+999)/1000;
     enum color accent = phase == BREAK ? LILAC : phase == FOCUS ? MINT : GOLD;
     digit(30, t/600);
@@ -396,9 +397,13 @@ static void clock_face(enum phase phase, int left)
     if (phase == IDLE) {
         for (int i = 0; i < 5; i++) box(15+i, 94+i, 1, 9-2*i, GOLD);
     } else {
-        int total = phase == FOCUS ? FOCUS_MS : BREAK_MS;
+        int total = duration_ms(p);
         box(21, 112, 79, 2, HAZE);
         box(21, 112, 79*left/total, 2, accent);
+        if (p->paused_ms) {
+            box(13, 94, 3, 10, GOLD);
+            box(18, 94, 3, 10, GOLD);
+        }
     }
 }
 
@@ -412,9 +417,9 @@ void scene(const pet_t *p, int64_t ms, idle_frame_t idle_f)
     if (p->phase == FOCUS) {
         pose = READING;
         y = 28;
-    } else if (p->phase == BREAK && BREAK_MS-left < CELEBRATE_MS) {
+    } else if (p->phase == BREAK && !p->paused_ms && duration_ms(p)-left < CELEBRATE_MS) {
         static const int height[] = {0, 3, 5, 6, 5, 3, 0, 0};
-        jump = height[((BREAK_MS-left)/125)%8];
+        jump = height[((duration_ms(p)-left)/125)%8];
         y = 27-jump;
         pose = JUMPING;
     } else if (p->phase == BREAK) {
@@ -440,7 +445,7 @@ void scene(const pet_t *p, int64_t ms, idle_frame_t idle_f)
             box(x-1, top+6, 8, 2, LILAC);
         }
     }
-    clock_face(p->phase, left);
+    clock_face(p, left);
     if (p->phase == IDLE) {
         for (int i = 0; i < 5; i++) {
             int x = 40 + i*10;

@@ -1,4 +1,5 @@
-#include "pet.h"
+#include "network.h"
+#include "driver/ledc.h"
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
 #include "esp_lcd_panel_vendor.h"
@@ -62,43 +63,126 @@ static void refresh(void)
     }
 }
 
+static void light_init(void)
+{
+    ledc_timer_config_t timer = {
+        .speed_mode = LEDC_LOW_SPEED_MODE, .timer_num = LEDC_TIMER_0,
+        .duty_resolution = LEDC_TIMER_10_BIT, .freq_hz = 5000, .clk_cfg = LEDC_AUTO_CLK
+    };
+    ledc_channel_config_t channel = {
+        .gpio_num = BL, .speed_mode = LEDC_LOW_SPEED_MODE, .channel = LEDC_CHANNEL_0,
+        .timer_sel = LEDC_TIMER_0, .duty = 0
+    };
+    ESP_ERROR_CHECK(ledc_timer_config(&timer));
+    ESP_ERROR_CHECK(ledc_channel_config(&channel));
+}
+
+static void light(int percent)
+{
+    static int previous = -1;
+    if (percent == previous) return;
+    ESP_ERROR_CHECK(ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, 1023 * percent / 100));
+    ESP_ERROR_CHECK(ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0));
+    previous = percent;
+}
+
+static void load_pet(nvs_handle_t store, pet_t *p)
+{
+    esp_err_t result = nvs_get_u32(store, "rounds", &p->rounds);
+    if (result != ESP_ERR_NVS_NOT_FOUND) ESP_ERROR_CHECK(result);
+    result = nvs_get_u32(store, "minutes", &p->minutes);
+    if (result == ESP_ERR_NVS_NOT_FOUND) p->minutes = p->rounds * 25;
+    else ESP_ERROR_CHECK(result);
+    size_t n = sizeof p->settings;
+    if (nvs_get_blob(store, "settings", &p->settings, &n) != ESP_OK ||
+        n != sizeof p->settings || !valid_settings(p->settings)) p->settings = DEFAULT_SETTINGS;
+}
+
+// 按住三秒回热点。短按在松开时生效，长按不会误开一轮。
+static bool button(control_t *c, int64_t ms)
+{
+    static int64_t down = -1;
+    static bool armed, held;
+    if (gpio_get_level(KEY)) {
+        bool tap = armed && down >= 0 && !held && ms - down >= 30;
+        down = -1;
+        armed = true;
+        held = false;
+        if (tap) {
+            bool was_asleep = c->asleep;
+            control_wake(c, ms);
+            return !was_asleep;
+        }
+    } else if (armed) {
+        if (down < 0) down = ms;
+        if (!held && ms - down >= 3000) {
+            held = true;
+            control_wake(c, ms);
+            c->show_pairing = true;
+            c->info_until = ms + 45000;
+            if (c->mode != LINK_AP) {
+                c->request = HOTSPOT;
+                c->switch_at = ms;
+            }
+        }
+    }
+    return false;
+}
+
 void app_main(void)
 {
-    pet_t pet = {0};
+    static control_t c;
+    static pairing_t keys;
     nvs_handle_t save;
     ESP_ERROR_CHECK(nvs_flash_init());
     ESP_ERROR_CHECK(nvs_open("xizai", NVS_READWRITE, &save));
-    esp_err_t result = nvs_get_u32(save, "rounds", &pet.rounds);
-    if (result != ESP_ERR_NVS_NOT_FOUND) ESP_ERROR_CHECK(result);
+    load_pet(save, &c.pet);
     gpio_config_t key = { .pin_bit_mask = 1ULL << KEY,
         .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE };
     ESP_ERROR_CHECK(gpio_config(&key));
     screen_init();
+    light_init();
+    SemaphoreHandle_t lock = xSemaphoreCreateMutex();
+    assert(lock);
+    network_start(&c, save, &keys);
+    web_start(&c, lock, &keys);
     idle_t idle;
     idle_init(&idle, esp_random());
     int64_t next = 0;
-    bool armed = false;
-    int stable = 0;
     for (;;) {
-        int64_t now = esp_timer_get_time() / 1000;
-        if (gpio_get_level(KEY)) {
-            armed = true;
-            stable = 0;
-        } else if (stable < 3) ++stable;
-        bool press = armed && stable == 3;
-        if (press) armed = false;
-        if (advance(&pet, now, press)) {
-            ESP_ERROR_CHECK(nvs_set_u32(save, "rounds", pet.rounds));
+        xSemaphoreTake(lock, portMAX_DELAY);
+        int64_t now = esp_timer_get_time()/1000;
+        bool press = button(&c, now);
+        if (advance(&c.pet, now, press)) {
+            ESP_ERROR_CHECK(nvs_set_u32(save, "rounds", c.pet.rounds));
+            ESP_ERROR_CHECK(nvs_set_u32(save, "minutes", c.pet.minutes));
             ESP_ERROR_CHECK(nvs_commit(save));
         }
+        if (c.save_settings) {
+            ESP_ERROR_CHECK(nvs_set_blob(save, "settings", &c.pet.settings, sizeof c.pet.settings));
+            ESP_ERROR_CHECK(nvs_commit(save));
+            c.save_settings = false;
+        }
+        network_step(&c, now);
         if (now >= next) {
-            scene(&pet, now, idle_tick(&idle, now, pet.phase == IDLE));
-            refresh();
-            if (!next) {
-                ESP_ERROR_CHECK(gpio_set_level(BL, 1));
-                ESP_LOGI("xizai", "First frame sent: 240x240, x_gap=%d", LCD_X_GAP);
+            idle_frame_t frame = idle_tick(&idle, now, c.pet.phase == IDLE &&
+                !c.forced && now >= c.info_until && !c.asleep);
+            control_action(&c, now, &frame);
+            // 使用同一帧的状态快照，SPI 传输期间网页仍可访问。
+            pet_t pet = c.pet;
+            bool info = now < c.info_until;
+            bool asleep = c.asleep;
+            if (info) pairing_screen(&keys, c.mode, c.ip);
+            xSemaphoreGive(lock);
+            if (!asleep) {
+                if (!info) scene(&pet, now, frame);
+                refresh();
             }
+            light(asleep ? 0 : info ? 85 : pet.settings.brightness);
+            if (!next) ESP_LOGI("xizai", "First frame sent: 240x240, x_gap=%d", LCD_X_GAP);
             next = now + 125;
+        } else {
+            xSemaphoreGive(lock);
         }
         vTaskDelay(pdMS_TO_TICKS(10));
     }

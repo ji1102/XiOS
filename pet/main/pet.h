@@ -4,6 +4,11 @@
 #include "idle.h"
 
 enum phase { IDLE, FOCUS, BREAK };
+enum pet_cmd { START, PAUSE, RESUME, CANCEL };
+typedef struct {
+    uint8_t focus, rest, brightness, sleep;
+} settings_t;
+#define DEFAULT_SETTINGS ((settings_t){25, 5, 80, 0})
 enum {
     FOCUS_MS = 25 * 60 * 1000,
     BREAK_MS = 5 * 60 * 1000,
@@ -15,11 +20,18 @@ typedef struct {
     uint32_t rounds;
     enum phase phase;
     int64_t end_ms;
+    int paused_ms;
+    uint32_t minutes;
+    uint32_t rev;
+    settings_t settings;
 } pet_t;
 
 int level(uint32_t rounds);
 bool advance(pet_t *p, int64_t ms, bool press);
 int remaining_ms(const pet_t *p, int64_t ms);
+int duration_ms(const pet_t *p);
+bool pet_command(pet_t *p, int64_t ms, enum pet_cmd cmd);
+bool valid_settings(settings_t settings);
 void scene(const pet_t *p, int64_t ms, idle_frame_t idle_f);
 extern uint8_t pixels[SIDE][SIDE];
 extern const uint32_t palette[];

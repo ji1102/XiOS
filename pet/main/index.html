@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>熹仔 · 专注控制台</title>
+<style>
+:root{
+  --bg:#0b0e18;--card:#131829;--card2:#1a2138;--line:rgba(255,255,255,.09);
+  --text:#f4efe6;--muted:#9aa3b8;--gold:#f5b96b;--mint:#5eead4;--rose:#fb7185;
+  --r:16px;--font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:var(--font);overflow-x:hidden;min-height:100vh}
+body{display:flex;justify-content:center;padding:12px}
+.app{width:100%;max-width:440px;display:flex;flex-direction:column;gap:12px}
+#mainView{display:flex;flex-direction:column;gap:10px}
+.grid2>*,.grid3>*,.field,input{min-width:0}
+.row{flex-wrap:wrap}
+@media(prefers-reduced-motion:reduce){.bob{animation:none!important}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.top{padding:4px 2px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:17px;letter-spacing:.5px}
+.badge{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--card2);border:1px solid var(--line);color:var(--mint);display:inline-flex;align-items:center;gap:5px}
+.badge.off{color:var(--rose)}
+.badge.warn{color:var(--gold)}
+.dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+.btn{border:1px solid var(--line);background:var(--card2);color:var(--text);border-radius:12px;padding:10px 14px;font-size:14px;font-weight:600;cursor:pointer;transition:transform .08s,opacity .15s;touch-action:manipulation;min-height:42px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn:active{transform:scale(.97)}
+.btn:disabled{opacity:.42;cursor:not-allowed;transform:none}
+.btn.pri{background:var(--gold);color:#1a1308;border-color:transparent}
+.btn.mint{background:rgba(94,234,212,.14);color:var(--mint);border-color:rgba(94,234,212,.3)}
+.btn.rose{background:rgba(251,113,133,.14);color:var(--rose);border-color:rgba(251,113,133,.3)}
+.btn.sm{min-height:34px;padding:6px 10px;font-size:12px;border-radius:10px}
+.hero{text-align:center;padding:18px 14px;background:radial-gradient(circle at 50% 0%,rgba(245,185,107,.09),transparent 65%),var(--card)}
+.sprite-wrap{width:104px;height:104px;margin:0 auto 6px;display:flex;align-items:center;justify-content:center}
+.sprite-wrap svg{width:100%;height:100%;overflow:visible}
+.phase-lbl{font-size:13px;color:var(--mint);font-weight:600;letter-spacing:1px}
+.phase-lbl.rest{color:var(--gold)}
+.phase-lbl.idle{color:var(--muted)}
+.timer{font-size:52px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:2px;margin:4px 0 14px;line-height:1}
+.actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.actions .btn{flex:1;min-width:110px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.stat{text-align:center}
+.stat-v{font-size:18px;font-weight:700;color:var(--text)}
+.stat-v.gold{color:var(--gold)}
+.stat-k{font-size:11px;color:var(--muted);margin-top:2px}
+.lv-bar{margin-top:10px;background:rgba(255,255,255,.06);height:6px;border-radius:99px;overflow:hidden}
+.lv-fill{height:100%;background:linear-gradient(90deg,var(--gold),var(--mint));width:0%;transition:width .3s}
+.lv-txt{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:5px}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:var(--card);padding:5px;border-radius:14px;border:1px solid var(--line)}
+.tab{background:transparent;border:none;color:var(--muted);padding:9px 4px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer}
+.tab.on{background:var(--card2);color:var(--text)}
+.panel{display:none;flex-direction:column;gap:12px}
+.panel.on{display:flex}
+.grid2{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.field{display:flex;flex-direction:column;gap:5px}
+.field label{font-size:12px;color:var(--muted);display:flex;justify-content:space-between}
+input{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 12px;font-size:14px;outline:none}
+input:focus{border-color:var(--gold)}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1f2742;border:1px solid var(--line);color:var(--text);padding:9px 16px;border-radius:99px;font-size:13px;z-index:50;box-shadow:0 8px 24px rgba(0,0,0,.45);max-width:90vw;text-align:center;display:none}
+.toast.on{display:block}
+.hint{font-size:12px;color:var(--muted);line-height:1.5;background:rgba(255,255,255,.03);padding:10px;border-radius:10px;border:1px solid var(--line)}
+.hide{display:none!important}
+.login-box{margin-top:12vh;display:flex;flex-direction:column;gap:14px;text-align:center}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+.bob{animation:bob 3s ease-in-out infinite}
+</style>
+</head>
+<body>
+<div class="app">
+  <div id="loginView" class="card login-box">
+    <div class="sprite-wrap" id="loginSprite"></div>
+    <div style="font-size:18px;font-weight:700">熹仔 · 专注控制台</div>
+    <div style="font-size:13px;color:var(--muted)">输入熹仔屏幕上的 8 位 WEB PIN</div>
+    <form id="loginForm" class="field" autocomplete="off">
+      <input id="pinInput" type="password" inputmode="numeric" maxlength="8" aria-label="8 位网页 PIN" placeholder="8 位数字 PIN" required>
+      <button class="btn pri" type="submit" style="margin-top:8px">连接设备</button>
+    </form>
+    <div id="loginErr" role="status" style="font-size:12px;color:var(--rose);min-height:18px"></div>
+    <div class="hint">没看到 PIN？重新上电会显示连接信息。正在计时时，长按 BOOT 约 3 秒可回到设备热点，计时继续。</div>
+  </div>
+
+  <div id="mainView" class="hide">
+    <div class="row top">
+      <div class="brand">
+        <span id="miniIcon" style="width:24px;height:24px;display:inline-flex"></span>
+        <span>熹仔</span>
+      </div>
+      <div class="row">
+        <span id="netBadge" class="badge"><span class="dot"></span><span id="netTxt">在线</span></span>
+        <button id="retryBtn" class="btn sm hide" type="button">重连</button>
+        <button id="logoutBtn" class="btn sm" type="button">退出</button>
+      </div>
+    </div>
+
+    <div class="card hero">
+      <div class="sprite-wrap bob" id="heroSprite"></div>
+      <div id="phaseLbl" class="phase-lbl idle">待机中</div>
+      <div id="timerTxt" class="timer">25:00</div>
+      <div id="wakeWrap" class="actions hide" style="margin-bottom:8px">
+        <button id="wakeBtn" class="btn mint" type="button">唤醒屏幕</button>
+      </div>
+      <div class="actions" id="mainActions"></div>
+      <div class="stats">
+        <div class="stat"><div id="stRounds" class="stat-v">0</div><div class="stat-k">已完成轮数</div></div>
+        <div class="stat"><div id="stDew" class="stat-v gold">0 滴</div><div class="stat-k">光露</div></div>
+        <div class="stat"><div id="stMin" class="stat-v">0</div><div class="stat-k">累计分钟</div></div>
+      </div>
+      <div class="lv-bar"><div id="lvFill" class="lv-fill"></div></div>
+      <div class="lv-txt"><span id="lvCur">Lv.1</span><span id="lvNext">距下一级还需 1 轮</span></div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab on" data-tab="play" type="button">互动</button>
+      <button class="tab" data-tab="set" type="button">设置</button>
+      <button class="tab" data-tab="wifi" type="button">网络</button>
+    </div>
+
+    <div id="tab-play" class="card panel on">
+      <div class="grid2">
+        <button class="btn" data-cmd="pat" type="button">摸摸头</button>
+        <button class="btn" data-cmd="hello" type="button">打招呼</button>
+      </div>
+      <div style="font-size:12px;color:var(--muted)">小动作（仅待机可用）</div>
+      <div class="grid3">
+        <button class="btn sm" data-act="1" type="button">打哈欠</button>
+        <button class="btn sm" data-act="2" type="button">伸懒腰</button>
+        <button class="btn sm" data-act="3" type="button">左右张望</button>
+        <button class="btn sm" data-act="4" type="button">偷看</button>
+        <button class="btn sm" data-act="5" type="button">揉脸</button>
+      </div>
+    </div>
+
+    <div id="tab-set" class="card panel">
+      <div class="grid2">
+        <div class="field"><label>专注(1-90分)</label><input id="inFocus" type="number" min="1" max="90"></div>
+        <div class="field"><label>休息(1-30分)</label><input id="inRest" type="number" min="1" max="30"></div>
+        <div class="field"><label>亮度(10-100)</label><input id="inBright" type="number" min="10" max="100"></div>
+        <div class="field"><label>息屏(0-60分,0关)</label><input id="inSleep" type="number" min="0" max="60"></div>
+      </div>
+      <button id="saveSetBtn" class="btn pri" type="button">保存设置（仅待机）</button>
+    </div>
+
+    <div id="tab-wifi" class="card panel">
+      <div class="row" style="font-size:13px">
+        <span>模式：<strong id="wfMode">-</strong></span>
+        <span>地址：<strong id="wfIp">-</strong></span>
+      </div>
+      <div id="wfJoinBox" class="field">
+        <label>连接 2.4GHz WPA2 路由器（仅热点模式）</label>
+        <input id="wfSsid" type="text" maxlength="32" placeholder="Wi-Fi 名称 (1-32字节)" autocomplete="off">
+        <input id="wfPass" type="password" maxlength="63" placeholder="Wi-Fi 密码 (8-63字节)" autocomplete="new-password">
+        <button id="joinBtn" class="btn pri" type="button">连接 Wi-Fi</button>
+      </div>
+      <div class="grid2">
+        <button id="reconnBtn" class="btn mint" type="button">连已存 Wi-Fi</button>
+        <button id="apBtn" class="btn" type="button">切回热点</button>
+      </div>
+      <button id="forgetBtn" class="btn rose" type="button">忘记已存网络</button>
+      <div class="hint">
+        只在信任的网络使用此 HTTP 页面。切换后请按设备屏幕上的地址重新连接。连不上时会自动回到设备热点。热点无互联网，请选择保持连接。如遇同网隔离，长按 BOOT 约 3 秒可回热点。
+      </div>
+    </div>
+  </div>
+</div>
+<div id="toast" class="toast" role="status"></div>
+
+<script>
+(()=>{
+"use strict";
+const $=id=>document.getElementById(id);
+const SVG_NS="http://www.w3.org/2000/svg";
+const LV=[0,1,4,12,30];
+let pin=sessionStorage.getItem("xizai_pin")||"";
+let state=null,pollTimer=null,inFlightGet=null,busy=false,offline=false;
+let dirtySet=false,toastTimer=null;
+
+function makeSprite(mini){
+  const s=document.createElementNS(SVG_NS,"svg");
+  s.setAttribute("viewBox","0 0 64 64");
+  const add=(tag,attrs)=>{const el=document.createElementNS(SVG_NS,tag);for(const k in attrs)el.setAttribute(k,attrs[k]);s.appendChild(el);return el;};
+  add("path",{d:"M32 10 C32 6,35 4,37 6 C35 9,33 10,32 12 Z",fill:"#f5b96b"});
+  add("circle",{cx:"36",cy:"5.5",r:"2.2",fill:"#ffe3a8"});
+  add("path",{d:"M32 12 C21 12,13 24,13 37 C13 48,20 53,32 53 C44 53,51 48,51 37 C51 24,43 12,32 12 Z",fill:"#f6f1e7"});
+  add("ellipse",{cx:"24",cy:"54",rx:"4.2",ry:"2.5",fill:"#e5dccb"});
+  add("ellipse",{cx:"40",cy:"54",rx:"4.2",ry:"2.5",fill:"#e5dccb"});
+  if(!mini){
+    add("ellipse",{cx:"20",cy:"37",rx:"3.5",ry:"2",fill:"#f9a8b8",opacity:".65"});
+    add("ellipse",{cx:"44",cy:"37",rx:"3.5",ry:"2",fill:"#f9a8b8",opacity:".65"});
+    add("path",{d:"M29 37 Q32 40 35 37",fill:"none",stroke:"#2b2d3c","stroke-width":"1.8","stroke-linecap":"round"});
+  }
+  add("circle",{cx:"24",cy:"32",r:mini?"3.2":"2.8",fill:"#141724"});
+  add("circle",{cx:"40",cy:"32",r:mini?"3.2":"2.8",fill:"#141724"});
+  if(!mini){
+    add("circle",{cx:"23",cy:"31",r:".9",fill:"#fff"});
+    add("circle",{cx:"39",cy:"31",r:".9",fill:"#fff"});
+  }
+  return s;
+}
+$("loginSprite").appendChild(makeSprite(false));
+$("heroSprite").appendChild(makeSprite(false));
+$("miniIcon").appendChild(makeSprite(true));
+
+function toast(msg){
+  const t=$("toast");
+  t.textContent=msg;
+  t.classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>t.classList.remove("on"),3200);
+}
+function utf8Bytes(str){return new TextEncoder().encode(str).length;}
+function fmtTime(sec){
+  const s=Math.max(0,sec|0),m=Math.floor(s/60),r=s%60;
+  return String(m).padStart(2,"0")+":"+String(r).padStart(2,"0");
+}
+function showLogin(msg){
+  stopPoll();
+  state=null; dirtySet=false; $("wfPass").value="";
+  $("loginView").classList.remove("hide");
+  $("mainView").classList.add("hide");
+  $("loginErr").textContent=msg||"";
+  $("wfSsid").value="";
+  $("pinInput").value="";
+}
+function showMain(){
+  $("pinInput").value="";
+  $("loginView").classList.add("hide");
+  $("mainView").classList.remove("hide");
+}
+
+async function apiGet(){
+  if(!pin||document.visibilityState!=="visible")return;
+  if(inFlightGet)return;
+  const ac=new AbortController();
+  inFlightGet=ac;
+  const tid=setTimeout(()=>ac.abort(),4000);
+  try{
+    const res=await fetch("/api/state",{headers:{"X-Pin":pin},signal:ac.signal,cache:"no-store"});
+    clearTimeout(tid);
+    if(inFlightGet!==ac)return;
+    if(res.status===429){pin="";sessionStorage.removeItem("xizai_pin");showLogin("尝试过多，请等待 30 秒再试");return;}
+    if(res.status===401){
+      pin="";sessionStorage.removeItem("xizai_pin");
+      showLogin("PIN 错误，请重新输入");
+      return;
+    }
+    if(!res.ok)throw new Error("HTTP "+res.status);
+    const data=await res.json();
+    if(inFlightGet!==ac || !pin)return;
+    offline=false;
+    sessionStorage.setItem("xizai_pin",pin);
+    state=data;
+    showMain();
+    render();
+  }catch(e){
+    clearTimeout(tid);
+    if(inFlightGet!==ac)return;
+    if(!state){showLogin("连接超时，请确认已连接到熹仔所在网络后重试");return;}
+    offline=true;
+    render();
+  }finally{
+    if(inFlightGet===ac)inFlightGet=null;
+  }
+}
+
+async function apiPost(payload){
+  if(!pin||offline){toast("请先重连");return false;}
+  if(busy){toast("操作进行中，请稍候");return false;}
+  if(!state){toast("尚未获取到设备状态");return false;}
+  stopPoll();
+  busy=true;
+  render();
+  const ac=new AbortController();
+  const tid=setTimeout(()=>ac.abort(),5000);
+  try{
+    const body=Object.assign({},payload,{rev:state.rev});
+    const res=await fetch("/api",{
+      method:"POST",
+      headers:{"Content-Type":"application/json","X-Pin":pin},
+      body:JSON.stringify(body),
+      signal:ac.signal
+    });
+    clearTimeout(tid);
+    if(res.status===401){
+      pin="";sessionStorage.removeItem("xizai_pin");
+      showLogin("PIN 错误或已失效");
+      return false;
+    }
+    const errMap={429:"请求过于频繁，请稍后重试",409:"状态已改变，正在刷新",400:"参数有误",403:"此入口已禁用",503:"设备忙，请稍候"};
+    if(!res.ok){
+      toast(errMap[res.status]||("操作失败 ("+res.status+")"));
+
+      return false;
+    }
+    const data=await res.json();
+    if(data&&data.ok){
+      return true;
+    }
+    return false;
+  }catch(e){
+    clearTimeout(tid);
+    offline=true;
+    render();
+    toast("网络超时或离线");
+    return false;
+  }finally{
+    busy=false;
+    render();
+    if(pin)startPoll();
+  }
+}
+
+function renderNet(){
+  const b=$("netBadge"),t=$("netTxt"),r=$("retryBtn");
+  if(offline){
+    b.className="badge off";t.textContent="离线";r.classList.remove("hide");
+  }else if(state&&state.mode==="joining"){
+    b.className="badge warn";t.textContent="配网中";r.classList.add("hide");
+  }else{
+    b.className="badge";t.textContent="在线";r.classList.add("hide");
+  }
+}
+
+function renderActions(){
+  const wrap=$("mainActions");
+  wrap.textContent="";
+  if(!state)return;
+  const dis=busy||offline;
+  if(state.phase==="idle"){
+    const b=document.createElement("button");
+    b.className="btn pri";b.type="button";b.textContent="开始专注";b.disabled=dis;
+    b.onclick=()=>apiPost({cmd:"start"});
+    wrap.appendChild(b);
+  }else{
+    const b1=document.createElement("button");
+    b1.className="btn pri";b1.type="button";
+    b1.textContent=state.paused?"继续":"暂停";
+    b1.disabled=dis;
+    b1.onclick=()=>apiPost({cmd:state.paused?"resume":"pause"});
+    const b2=document.createElement("button");
+    b2.className="btn rose";b2.type="button";b2.textContent="取消";b2.disabled=dis;
+    b2.onclick=()=>{if(confirm("确定要取消当前"+(state.phase==="focus"?"专注":"休息")+"吗？"))apiPost({cmd:"cancel"});};
+    wrap.appendChild(b1);wrap.appendChild(b2);
+  }
+}
+
+function render(){
+  if(!state)return;
+  renderNet();
+  const pMap={idle:"待机中",focus:state.paused?"专注已暂停":"专注中",break:state.paused?"休息已暂停":"休息中"};
+  const pl=$("phaseLbl");
+  pl.textContent=pMap[state.phase]||"待机中";
+  pl.className="phase-lbl "+(state.phase==="break"?"rest":state.phase==="idle"?"idle":"");
+  $("timerTxt").textContent=fmtTime(state.seconds);
+  $("wakeWrap").classList.toggle("hide",!state.asleep);
+  $("wakeBtn").disabled=busy||offline;
+  $("logoutBtn").disabled=busy;
+  renderActions();
+
+  $("stRounds").textContent=state.rounds;
+  $("stDew").textContent=state.rounds+" 滴";
+  $("stMin").textContent=state.minutes;
+
+  const lv=state.level||1;
+  $("lvCur").textContent="Lv."+lv;
+  const nextIdx=lv<LV.length?lv:LV.length-1;
+  const curMin=LV[Math.min(lv-1,LV.length-1)];
+  const nextMin=LV[nextIdx];
+  if(lv>=LV.length){
+    $("lvNext").textContent="已达最高等级";
+    $("lvFill").style.width="100%";
+  }else{
+    const need=Math.max(0,nextMin-state.rounds);
+    $("lvNext").textContent="距下一级还需 "+need+" 轮";
+    const pct=nextMin>curMin?Math.min(100,Math.max(0,((state.rounds-curMin)/(nextMin-curMin))*100)):100;
+    $("lvFill").style.width=pct+"%";
+  }
+
+  const isIdle=state.phase==="idle"&&!busy&&!offline;
+  document.querySelectorAll("#tab-play button").forEach(b=>b.disabled=!isIdle);
+
+  if(!dirtySet){
+    $("inFocus").value=state.focus;
+    $("inRest").value=state.rest;
+    $("inBright").value=state.brightness;
+    $("inSleep").value=state.sleep;
+  }
+  $("saveSetBtn").disabled=!isIdle;
+
+  const mMap={ap:"设备热点 (AP)",sta:"路由器 (STA)",joining:"正在连接..."};
+  $("wfMode").textContent=mMap[state.mode]||state.mode;
+  $("wfIp").textContent=state.ip||"-";
+  const isAp=state.mode==="ap"&&!busy&&!offline;
+  const isSta=state.mode==="sta"&&!busy&&!offline;
+  $("wfJoinBox").classList.toggle("hide",!state||state.mode!=="ap");
+  $("joinBtn").disabled=!isAp;
+  $("reconnBtn").disabled=!(isAp&&state.saved);
+  $("apBtn").disabled=!isSta;
+  $("forgetBtn").disabled=!(isAp&&state.saved);
+}
+
+function startPoll(){
+  stopPoll();
+  if(!pin||busy)return;
+  apiGet();
+  pollTimer=setInterval(apiGet,1500);
+}
+function stopPoll(){
+  if(pollTimer){clearInterval(pollTimer);pollTimer=null;}
+  if(inFlightGet){inFlightGet.abort();inFlightGet=null;}
+}
+
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="visible"&&pin)startPoll();
+  else stopPoll();
+});
+
+$("loginForm").onsubmit=async e=>{
+  e.preventDefault();
+  const val=$("pinInput").value.trim();
+  if(!/^\d{8}$/.test(val)){$("loginErr").textContent="请输入 8 位数字 PIN";return;}
+  $("loginErr").textContent="连接中...";
+  pin=val;
+  startPoll();
+};
+
+$("logoutBtn").onclick=()=>{
+  pin="";state=null;dirtySet=false;
+  sessionStorage.removeItem("xizai_pin");
+  showLogin("");
+};
+$("retryBtn").onclick=()=>apiGet();
+$("wakeBtn").onclick=()=>apiPost({cmd:"wake"});
+
+document.querySelectorAll(".tab").forEach(t=>{
+  t.onclick=()=>{
+    document.querySelectorAll(".tab").forEach(x=>x.classList.remove("on"));
+    document.querySelectorAll(".panel").forEach(x=>x.classList.remove("on"));
+    t.classList.add("on");
+    $("tab-"+t.dataset.tab).classList.add("on");
+  };
+});
+
+document.querySelectorAll("#tab-play button[data-cmd]").forEach(b=>{
+  b.onclick=()=>apiPost({cmd:b.dataset.cmd});
+});
+document.querySelectorAll("#tab-play button[data-act]").forEach(b=>{
+  b.onclick=()=>apiPost({cmd:"play",action:parseInt(b.dataset.act,10)});
+});
+
+["inFocus","inRest","inBright","inSleep"].forEach(id=>{
+  $(id).addEventListener("input",()=>{dirtySet=true;});
+});
+
+$("saveSetBtn").onclick=async()=>{
+  const [f,r,b,s]=["inFocus","inRest","inBright","inSleep"].map(id=>$(id).valueAsNumber);
+  if(![f,r,b,s].every(Number.isInteger)){toast("请填写整数");return;}
+  if(!(f>=1&&f<=90&&r>=1&&r<=30&&b>=10&&b<=100&&s>=0&&s<=60)){
+    toast("请检查设置范围");return;
+  }
+  if(await apiPost({cmd:"settings",focus:f,rest:r,brightness:b,sleep:s})){
+    dirtySet=false;
+    toast("设置已保存");
+  }
+};
+
+$("joinBtn").onclick=async()=>{
+  const ssid=$("wfSsid").value,pass=$("wfPass").value;
+  const sb=utf8Bytes(ssid),pb=utf8Bytes(pass);
+  if(sb<1||sb>32){toast("Wi-Fi 名称需 1-32 字节");return;}
+  if(pb<8||pb>63){toast("Wi-Fi 密码需 8-63 字节");return;}
+  $("wfPass").value="";
+  if(await apiPost({cmd:"join",ssid,password:pass})){
+    toast("已提交配网，请按设备屏新地址重连");
+  }
+};
+$("reconnBtn").onclick=async()=>{
+  if(await apiPost({cmd:"reconnect"}))toast("正在切回已存路由，请留意设备屏地址");
+};
+$("apBtn").onclick=async()=>{
+  if(await apiPost({cmd:"hotspot"}))toast("正在切回设备热点，请连接热点后重连");
+};
+$("forgetBtn").onclick=async()=>{
+  if(!confirm("确定要忘记已保存的 Wi-Fi 网络吗？"))return;
+  if(await apiPost({cmd:"forget"}))toast("已提交忘记网络请求");
+};
+
+if(pin){startPoll();}
+else showLogin("");
+})();
+</script>
+</body>
+</html>
