@@ -1,3 +1,10 @@
 .venv/
 __pycache__/
 *.pyc
+.local/
+firmware/build/
+firmware/managed_components/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/vendor/
+/monitor_test.exe
