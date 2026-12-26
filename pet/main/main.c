@@ -146,6 +146,7 @@ void app_main(void)
     assert(lock);
     network_start(&c, save, &keys);
     web_start(&c, lock, &keys);
+    ESP_ERROR_CHECK_WITHOUT_ABORT(bluetooth_start(&c, lock, keys.name));
     idle_t idle;
     idle_init(&idle, esp_random());
     int64_t next = 0;
@@ -170,9 +171,11 @@ void app_main(void)
             control_action(&c, now, &frame);
             // 使用同一帧的状态快照，SPI 传输期间网页仍可访问。
             pet_t pet = c.pet;
-            bool info = now < c.info_until;
-            bool asleep = c.asleep;
-            if (info) pairing_screen(&keys, c.mode, c.ip);
+            bool pairing = now < c.ble_until;
+            bool info = pairing || now < c.info_until;
+            bool asleep = c.asleep && !info;
+            if (pairing) bluetooth_screen(keys.name, c.ble_code);
+            else if (info) pairing_screen(&keys, c.mode, c.ip);
             xSemaphoreGive(lock);
             if (!asleep) {
                 if (!info) scene(&pet, now, frame);

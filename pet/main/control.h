@@ -23,6 +23,8 @@ typedef struct {
     int64_t animation_start;
     idle_action_t forced;
     bool save_settings;
+    char ble_code[7];
+    int64_t ble_until;
 } control_t;
 
 // API 使用当前版本号，重复点击或旧页面的命令不能跨越状态转换。

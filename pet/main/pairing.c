@@ -29,6 +29,15 @@ static void line(const char *s, int y, int scale, int color)
     }
 }
 
+void bluetooth_screen(const char *name, const char *code)
+{
+    memset(pixels, 0, sizeof pixels);
+    line(name, 12, 2, 14);
+    line("BLUETOOTH", 39, 2, 16);
+    line("PAIR CODE", 61, 1, 8);
+    line(code, 76, 2, 14);
+}
+
 void pairing_screen(const pairing_t *keys, enum link_mode mode, const char *ip)
 {
     enum { BG = 0, DIVIDER = 2, TEXT = 8, SUN = 14, GREEN = 16 };

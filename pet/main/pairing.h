@@ -6,3 +6,4 @@ typedef struct {
 } pairing_t;
 
 void pairing_screen(const pairing_t *keys, enum link_mode mode, const char *ip);
+void bluetooth_screen(const char *name, const char *code);
