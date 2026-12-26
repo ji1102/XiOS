@@ -27,7 +27,7 @@ int main(void) {
                 }
             }
             assert(f.step == 0);
-            assert(f.action >= IDLE_YAWN && f.action <= IDLE_EAR);
+            assert(f.action >= IDLE_YAWN && f.action <= IDLE_CHEEK);
             assert(f.action != prev);
             prev = f.action;
             seen[f.action]++;
@@ -41,11 +41,11 @@ int main(void) {
             assert(f.action == IDLE_NONE);
             assert(s1.next_ms >= t + 8000 && s1.next_ms <= t + 18000);
         }
-        for (int a = IDLE_YAWN; a <= IDLE_EAR; ++a) {
+        for (int a = IDLE_YAWN; a <= IDLE_CHEEK; ++a) {
             assert(round_seen[a] == 1);
         }
     }
-    for (int a = IDLE_YAWN; a <= IDLE_EAR; ++a) {
+    for (int a = IDLE_YAWN; a <= IDLE_CHEEK; ++a) {
         assert(seen[a] == 10);
     }
 

@@ -21,7 +21,7 @@ static int64_t rand_range(idle_t *s, int64_t lo, int64_t hi) {
 // 洗牌5个动作，保证跨轮首尾不连续重复
 static void refill_bag(idle_t *s) {
     idle_action_t tmp[5] = {
-        IDLE_YAWN, IDLE_STRETCH, IDLE_LOOK, IDLE_PEEK, IDLE_EAR
+        IDLE_YAWN, IDLE_STRETCH, IDLE_LOOK, IDLE_PEEK, IDLE_CHEEK
     };
     for (int i = 4; i > 0; --i) {
         int j = (int)(next_u32(s) % (uint32_t)(i + 1));

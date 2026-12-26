@@ -9,7 +9,7 @@ typedef enum {
     IDLE_STRETCH,
     IDLE_LOOK,
     IDLE_PEEK,
-    IDLE_EAR
+    IDLE_CHEEK
 } idle_action_t;
 
 // 当前渲染帧描述（3秒 8fps，共24帧：0..23）
