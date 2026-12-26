@@ -5,6 +5,7 @@
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_timer.h"
+#include "esp_random.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
@@ -69,6 +70,8 @@ void app_main(void)
         .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE };
     ESP_ERROR_CHECK(gpio_config(&key));
     screen_init();
+    idle_t idle;
+    idle_init(&idle, esp_random());
     int64_t next = 0;
     bool armed = false;
     int stable = 0;
@@ -85,7 +88,7 @@ void app_main(void)
             ESP_ERROR_CHECK(nvs_commit(save));
         }
         if (now >= next) {
-            scene(&pet, now);
+            scene(&pet, now, idle_tick(&idle, now, pet.phase == IDLE));
             refresh();
             if (!next) ESP_ERROR_CHECK(gpio_set_level(BL, 1));
             next = now + 125;

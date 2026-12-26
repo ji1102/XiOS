@@ -1,6 +1,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include "idle.h"
 
 enum phase { IDLE, FOCUS, BREAK };
 enum {
@@ -19,7 +20,7 @@ typedef struct {
 int level(uint32_t rounds);
 bool advance(pet_t *p, int64_t ms, bool press);
 int remaining_ms(const pet_t *p, int64_t ms);
-void scene(const pet_t *p, int64_t ms);
+void scene(const pet_t *p, int64_t ms, idle_frame_t idle_f);
 extern uint8_t pixels[SIDE][SIDE];
 extern const uint32_t palette[];
 extern const int palette_size;

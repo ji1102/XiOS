@@ -243,6 +243,141 @@ static void character(int y, int lv, enum pose pose, int beat, bool blink)
     }
 }
 
+// 绘制带可选深色轮廓的爪子
+static void idle_paw(int x, int y, bool outline) {
+    if (outline) {
+        oval(x, y, 7, 6, INK);
+    }
+    oval(x, y, 6, 5, APRICOT);
+    oval(x, y - 1, 5, 4, PEACH);
+    oval(x - 1, y - 2, 4, 3, CREAM);
+}
+
+// 绘制脚底、翅膀、云耳、身体与腮红等基础图层
+static void idle_base(int y, int lv, int beat, int ear_l, int ear_r, int ear_dy_r) {
+    sprout(y, lv, beat);
+    for (int s = -1; s <= 1; s += 2) {
+        oval(60 + s * 14, y + 48, 9, 6, INK);
+        oval(60 + s * 14, y + 48, 7, 4, APRICOT);
+        oval(60 + s * 14 - 1, y + 47, 5, 3, PEACH);
+    }
+    if (lv == 5) {
+        wing(-1, y + beat);
+        wing(1, y + beat);
+    }
+    ear(-1, y + 20 + beat, ear_l);
+    ear(1, y + 20 + beat + ear_dy_r, ear_r);
+    body(y, false);
+    if (lv >= 3) {
+        for (int s = -1; s <= 1; s += 2) {
+            oval(60 + s * 18, y + 32, 5, 3, PINK);
+        }
+    }
+}
+
+// 标准单眼、笑眼与上翘微笑嘴
+static void idle_eye_open(int cx, int cy) {
+    oval(cx, cy, 5, 7, INK);
+    box(cx - 4, cy - 5, 9, 11, INK);
+    box(cx - 2, cy - 5, 4, 4, WHITE);
+    box(cx + 1, cy + 4, 2, 2, CLOUD);
+}
+
+static void idle_eye_happy(int cx, int cy) {
+    box(cx - 4, cy - 1, 8, 2, INK);
+    box(cx - 3, cy - 2, 6, 2, INK);
+}
+
+static void idle_smile(int cx, int cy) {
+    box(cx - 3, cy, 6, 2, INK);
+    box(cx - 4, cy - 1, 2, 2, INK);
+    box(cx + 2, cy - 1, 2, 2, INK);
+}
+
+static void idle_character(int y, int lv, int beat, idle_frame_t f) {
+    if (f.action == IDLE_NONE || f.step <= 0 || f.step >= 23) {
+        character(y, lv, WAITING, beat, false);
+        return;
+    }
+    int t = f.step;
+    int p = (t <= 6) ? t : (t >= 18 ? 23 - t : 6);
+    int sp = (lv == 1) ? 2 : 6;
+
+    if (f.action == IDLE_YAWN) {
+        idle_base(y, lv, beat, sp, sp, 0);
+        for (int s = -1; s <= 1; s += 2) {
+            if (p < 3) {
+                idle_eye_open(60 + s * 13, y + 24);
+            } else {
+                box(60 + s * 13 - 4, y + 24, 8, 2, INK);
+            }
+        }
+        int mr = 1 + (p * 4) / 6;
+        oval(60, y + 31, mr, mr + 1, INK);
+        if (mr >= 3) {
+            oval(60, y + 32, mr - 1, mr - 2, ROSE);
+        }
+        idle_paw(60 - 19, y + 38, false);
+        idle_paw(60 + 19 - (p * 10) / 6, y + 38 - (p * 5) / 6, true);
+        if (t >= 6 && t <= 18) {
+            int b = t - 6;
+            oval(74 + b / 2, y + 34 - b / 3, 2, 2, LIGHT);
+        }
+    } else if (f.action == IDLE_STRETCH) {
+        int dy = -(p * 3) / 6;
+        idle_base(y + dy, lv, beat, sp + 1, sp + 1, 0);
+        for (int s = -1; s <= 1; s += 2) {
+            idle_eye_happy(60 + s * 13, y + dy + 24);
+            idle_paw(60 + s * (19 + p), y + dy + 38 - (p * 30) / 6, true);
+        }
+        idle_smile(60, y + dy + 30);
+        if (t >= 5 && t <= 18) {
+            spark(32, y + dy + 10, 3, GOLD);
+            spark(88, y + dy + 10, 3, LIGHT);
+        }
+    } else if (f.action == IDLE_LOOK) {
+        int dx = 0;
+        if (t <= 9) {
+            dx = (t < 3) ? -t : (t <= 6 ? -3 : -(9 - t));
+        } else if (t >= 14) {
+            dx = (t < 17) ? (t - 14) : (t <= 20 ? 3 : (23 - t));
+        }
+        idle_base(y, lv, beat, sp - dx / 2, sp + dx / 2, 0);
+        for (int s = -1; s <= 1; s += 2) {
+            idle_eye_open(60 + s * 13 + dx, y + 24);
+            idle_paw(60 + s * 19, y + 38, false);
+        }
+        idle_smile(60 + dx, y + 30);
+    } else if (f.action == IDLE_PEEK) {
+        idle_base(y, lv, beat, sp, sp, 0);
+        int open_r = (t >= 10 && t <= 15) ? 2 : ((t == 8 || t == 9 || t == 16 || t == 17) ? 1 : 0);
+        box(60 - 17, y + 24, 8, 2, INK);
+        if (open_r > 0) {
+            idle_eye_open(60 + 13, y + 24);
+            if (open_r == 2) {
+                spark(60 + 19, y + 15, 2, GOLD);
+            }
+        } else {
+            box(60 + 9, y + 24, 8, 2, INK);
+        }
+        idle_smile(60, y + 31);
+        int py_l = y + 38 - (p * 13) / 6;
+        int py_r = py_l + open_r * 4;
+        idle_paw(60 - 19 + (p * 7) / 6, py_l, true);
+        idle_paw(60 + 19 - (p * 7) / 6, py_r, true);
+    } else {
+        int rub = (t >= 6 && t <= 17) ? (((t - 6) % 6 < 3) ? 3 : -2) : 0;
+        idle_base(y, lv, beat, sp, sp + rub / 2, rub);
+        idle_eye_happy(60 - 13, y + 24);
+        idle_eye_open(60 + 13, y + 24);
+        idle_smile(60, y + 30);
+        idle_paw(60 - 19, y + 38, false);
+        int px = 60 + 19 + (p * (7 + sp)) / 6 + rub / 2;
+        int py = y + 38 - (p * 14) / 6 + rub;
+        idle_paw(px, py, true);
+    }
+}
+
 static void digit(int x, int n)
 {
     static const uint8_t rows[10][7] = {
@@ -277,7 +412,7 @@ static void clock_face(enum phase phase, int left)
     }
 }
 
-void scene(const pet_t *p, int64_t ms)
+void scene(const pet_t *p, int64_t ms, idle_frame_t idle_f)
 {
     int lv = level(p->rounds);
     int beat = (ms/750)%2;
@@ -297,7 +432,11 @@ void scene(const pet_t *p, int64_t ms)
         y = 36+beat;
     }
     sky(lv, beat, jump);
-    character(y, lv, pose, beat, ms%4200 >= 4000);
+    if (pose == WAITING && idle_f.action != IDLE_NONE && idle_f.step > 0 && idle_f.step < 23) {
+        idle_character(y, lv, beat, idle_f);
+    } else {
+        character(y, lv, pose, beat, ms % 4200 >= 4000);
+    }
     if (pose == JUMPING) {
         spark(13, 37-jump, 4, GOLD);
         spark(102, 65-jump, 4, LIGHT);
