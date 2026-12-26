@@ -8,4 +8,7 @@ firmware/sdkconfig
 firmware/sdkconfig.old
 firmware/vendor/
 /monitor_test.exe
+pet/build/
+pet/sdkconfig*
+!pet/sdkconfig.defaults
 host/preview_native/build/
