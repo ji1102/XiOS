@@ -5,6 +5,13 @@ int level(uint32_t n)
     return 1 + (n >= 1) + (n >= 4) + (n >= 12) + (n >= 30);
 }
 
+// 迁移来的亲密度只保留外形。方屏、网页与蓝牙共用同一份开花规则。
+int blooms(bond_t bond)
+{
+    uint32_t n = (uint32_t)bond.pats + bond.waves;
+    return (n >= 1) + (n >= 3) + (n >= 7) + (n >= 15) + (n >= 30);
+}
+
 bool valid_settings(settings_t s)
 {
     return s.focus >= 1 && s.focus <= 90 && s.rest >= 1 && s.rest <= 30 &&

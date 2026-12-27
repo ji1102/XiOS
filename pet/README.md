@@ -10,8 +10,27 @@
 
 1. 给 C3 通电。屏幕顶部显示 `XIZAI-` 和四位数字。安卓手机或电脑打开 Wi-Fi，连接这个热点，密码是屏上 `WI-FI PASS` 下的 **12 位数字**。没有互联网是正常情况，选择保持连接。
 2. 用浏览器地址栏打开 [http://192.168.4.1](http://192.168.4.1/)，输入屏上 `WEB PIN` 下的 **8 位数字**，保留开头的 0。热点密码和网页 PIN 是两组不同的数字。连续输错五次后等 30 秒。
-3. 点「开始专注」。试一下暂停、继续。结束测试用「取消」。关浏览器或离开热点，C3 仍自己计时。重启会丢失未完成的这一轮。
+3. 花园版首页可点「摸摸头」或「打招呼」。要试计时，打开「工具」，点「开始专注」，试一下暂停、继续，用「取消」结束。关浏览器或离开热点，C3 仍自己计时。重启会丢失未完成的这一轮。
 4. 若系统有旧绑定却无法配对，用「网络」里的[一次性授权](../android/README.md#重复配对时屏幕没有六位码)。仅打开网页、连接热点或看见蓝牙广播都不会授予替换绑定的权限。
+
+## 安卓读取花园
+
+仅针对本次已编译、未烧录的 C3 版本。蓝牙服务为 `24a10001-4ada-4cee-a57a-e6be5d01c311`。以下写首段末位，后缀相同。协议标识 `2` 仍返回 `XIZAI/1`，状态 `3` 保持 20 字节，命令 `4` 保持原编码。三者之后追加只读花园特征 `5`。状态、命令和花园均要求经过验证的加密连接。
+
+[花园帧](main/link.c)共 16 字节，多字节整数为无符号小端。读取本身不触发互动或亮屏。
+
+| 字节偏移 | 含义 |
+| --- | --- |
+| 0 | 花园格式版本，当前为 1 |
+| 1 | 0 空闲，1 邀请摸头，2 邀请招呼，3 收到摸头，4 收到招呼 |
+| 2、3 | 依次为当前外形阶段 1～5、花朵 0～5 |
+| 4～7 | 与基础状态配对的操作版本号 rev |
+| 8～11 | 亲密度，含迁移保留的旧进度 |
+| 12～13、14～15 | 依次为有效摸头、有效招呼次数。两者之和决定花朵，日常随手互动不会累加 |
+
+**后续安卓接入约定**　先读基础状态，再串行读可选花园特征。缺少特征时提示「当前固件未支持花园」，保留原有控制。读取出错、格式未知或两帧版本不同则暂不展示花园并重读，不用轮数补值。邀请和消退不一定改变 rev，不能只在 rev 改变时刷新。换设备或断开时清除上台设备的临时画面。
+
+升级时固件通过 `gatt_layout` 记录服务布局版本，尝试通知已订阅 Service Changed 的客户端重新发现服务。旧配对的缓存刷新仍需真机验证，请勿为此清空绑定或存档。网页与方屏、蓝牙共用 [blooms](main/pet.c) 计算开花数，网页读取 `flowers`。
 
 ## 连接自己的 Wi-Fi
 
@@ -53,6 +72,8 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ipet/main "-I$json" pet/main/p
 & "$env:TEMP/xizai_control_test.exe"
 gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ipet/main "-I$json" pet/main/pet.c pet/main/control.c pet/main/link.c "$json/cJSON.c" pet/tests/companion_test.c -o "$env:TEMP/xizai_companion_test.exe"
 & "$env:TEMP/xizai_companion_test.exe"
+gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ipet/main "-I$json" pet/main/pet.c pet/main/control.c pet/main/link.c "$json/cJSON.c" pet/tests/link_test.c -o "$env:TEMP/xizai_link_test.exe"
+& "$env:TEMP/xizai_link_test.exe"
 ```
 
 [网页](main/index.html)随应用一起编译。网页带上上次读到的版本号提交操作，[控制层](main/control.c)拒绝过期命令。[网络模块](main/network.c)处理切换和重试，[计时模块](main/pet.c)按本机单调时钟结算，网页只读取状态和发命令。

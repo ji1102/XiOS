@@ -20,7 +20,7 @@ void ble_store_config_init(void);
 #define XI_UUID(n) BLE_UUID128_INIT(0x11,0xc3,0x01,0x5d,0xbe,0xe6,0x7a,0xa5, \
                                     0xee,0x4c,0xda,0x4a,n,0x00,0xa1,0x24)
 static const ble_uuid128_t service = XI_UUID(1), version = XI_UUID(2),
-                           state = XI_UUID(3), command = XI_UUID(4);
+                           state = XI_UUID(3), command = XI_UUID(4), garden = XI_UUID(5);
 static control_t *ctrl;
 static SemaphoreHandle_t gate;
 static uint8_t addr_type;
@@ -41,7 +41,7 @@ static void report(const char *stage)
 
 static int access_value(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctx, void *arg)
 {
-    // 未配对只能读取协议标识。计时状态和所有指令要求已验证的加密连接。
+    // 未配对只能读取协议标识。计时、花园和指令要求已验证的加密连接。
     if (ctx->chr->uuid == &version.u) {
         static unsigned reads;
         if (++reads % 10 == 1) report("protocol read");
@@ -60,9 +60,11 @@ static int access_value(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctx
     if (!xSemaphoreTake(gate, pdMS_TO_TICKS(300))) return BLE_ATT_ERR_INSUFFICIENT_RES;
     int64_t now = esp_timer_get_time()/1000;
     if (!write) {
-        link_status(ctrl, now, bytes);
-        int rc = os_mbuf_append(ctx->om, bytes, sizeof bytes);
-        if (!rc) control_connected(ctrl, now);
+        bool is_garden = ctx->chr->uuid == &garden.u;
+        if (is_garden) link_garden(ctrl, bytes);
+        else link_status(ctrl, now, bytes);
+        int rc = os_mbuf_append(ctx->om, bytes, is_garden ? XIZAI_GARDEN_SIZE : XIZAI_FRAME_SIZE);
+        if (!rc && !is_garden) control_connected(ctrl, now);
         xSemaphoreGive(gate);
         return rc ? BLE_ATT_ERR_INSUFFICIENT_RES : 0;
     }
@@ -78,6 +80,9 @@ static const struct ble_gatt_chr_def chars[] = {
         BLE_GATT_CHR_F_READ_ENC | BLE_GATT_CHR_F_READ_AUTHEN},
     {.uuid = &command.u, .access_cb = access_value, .flags = BLE_GATT_CHR_F_WRITE |
         BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_WRITE_AUTHEN},
+    // 在原有特征之后追加，保留旧客户端缓存的句柄。
+    {.uuid = &garden.u, .access_cb = access_value, .flags = BLE_GATT_CHR_F_READ |
+        BLE_GATT_CHR_F_READ_ENC | BLE_GATT_CHR_F_READ_AUTHEN},
     {0}
 };
 
@@ -183,6 +188,19 @@ static void advertise(void)
 
 static void sync_ble(void)
 {
+    // 升级后通知已订阅 Service Changed 的手机重新发现服务，不清除绑定。
+    nvs_handle_t store;
+    if (nvs_open("xizai", NVS_READWRITE, &store) == ESP_OK) {
+        uint8_t layout = 0;
+        esp_err_t err = nvs_get_u8(store, "gatt_layout", &layout);
+        if (err == ESP_ERR_NVS_NOT_FOUND || (err == ESP_OK && layout < 2)) {
+            ble_svc_gatt_changed(1, UINT16_MAX);
+            err = nvs_set_u8(store, "gatt_layout", 2);
+            if (err == ESP_OK) err = nvs_commit(store);
+        }
+        if (err != ESP_OK) ESP_LOGW(tag, "GATT layout: %s", esp_err_to_name(err));
+        nvs_close(store);
+    }
     if (!ble_hs_util_ensure_addr(0) && !ble_hs_id_infer_auto(0, &addr_type)) advertise();
     else ESP_LOGE(tag, "no BLE address");
 }

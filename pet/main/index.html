@@ -375,7 +375,7 @@ function render(){
   const bond=state.affinity||0, replies=(state.pats||0)+(state.waves||0);
   $("stBond").textContent=bond;
   $("stReplies").textContent=replies;
-  $("stBloom").textContent=[1,3,7,15,30].filter(n=>n<=replies).length+" / 5";
+  $("stBloom").textContent=state.flowers+" / 5";
   $("invitation").textContent=state.phase!=="idle"?"番茄钟正在使用，去「工具」查看。":
     "熹仔冒出气泡时，摸摸头或打招呼就能养花。错过也没关系。";
   $("focusTotals").textContent="累计专注 "+state.rounds+" 轮 · "+state.minutes+" 分钟";

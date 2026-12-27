@@ -202,12 +202,12 @@ int control_state(const control_t *c, int64_t ms, char *out, size_t size)
     return snprintf(out, size,
         "{\"phase\":\"%s\",\"paused\":%s,\"seconds\":%d,\"rev\":%" PRIu32
         ",\"rounds\":%" PRIu32 ",\"level\":%d,\"minutes\":%" PRIu32
-        ",\"affinity\":%" PRIu32 ",\"pats\":%u,\"waves\":%u,\"cue\":\"%s\""
+        ",\"affinity\":%" PRIu32 ",\"pats\":%u,\"waves\":%u,\"flowers\":%d,\"cue\":\"%s\""
         ",\"focus\":%u,\"rest\":%u,\"brightness\":%u,\"sleep\":%u,"
         "\"asleep\":%s,\"mode\":\"%s\",\"ip\":\"%s\",\"saved\":%s}",
         phases[p->phase], p->paused_ms ? "true" : "false", (remaining_ms(p, ms)+999)/1000,
         p->rev, p->rounds, level(affinity(p->bond)), p->minutes,
-        affinity(p->bond), p->bond.pats, p->bond.waves, cues[p->cue], s.focus, s.rest,
+        affinity(p->bond), p->bond.pats, p->bond.waves, blooms(p->bond), cues[p->cue], s.focus, s.rest,
         s.brightness, s.sleep, c->asleep ? "true" : "false",
         modes[c->mode], c->ip, c->saved ? "true" : "false");
 }

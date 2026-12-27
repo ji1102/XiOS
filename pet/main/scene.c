@@ -73,7 +73,7 @@ static void sky(int lv, int beat, int jump)
     }
 }
 
-// 第一次专注让光点长出斜芽。第十二轮绽成三束晨光。
+// 亲密度达到 1 时长出斜芽，达到 12 时绽成三束晨光。
 static void sprout(int y, int lv, int beat)
 {
     if (lv >= 4) {
@@ -380,8 +380,7 @@ static void heart(int x, int y)
 // 花园只看回应次数。未开花时也有小芽，不需要先完成专注。
 static void garden(bond_t bond, int beat)
 {
-    const int total = (int)bond.pats + bond.waves;
-    static const int milestones[] = {1, 3, 7, 15, 30};
+    const int flowers = blooms(bond);
     static const int xs[] = {60, 39, 81, 18, 102};
     static const int ys[] = {93, 98, 98, 94, 94};
     oval(5, 112, 48, 20, DUSK);
@@ -390,7 +389,7 @@ static void garden(bond_t bond, int beat)
     oval(60, 120, 71, 14, DUSK);
     for (int i = 0; i < 5; i++) {
         int x = xs[i], y = ys[i];
-        bool open = total >= milestones[i];
+        bool open = i < flowers;
         box(x-1, y+3, 3, 108-y, TEAL);
         oval(x-3, y+8, 3, 1, TEAL);
         oval(x+3, y+6, 3, 1, MINT);

@@ -32,7 +32,8 @@ typedef struct {
     enum social_cue cue;
 } pet_t;
 
-int level(uint32_t rounds);
+int level(uint32_t affinity_count);
+int blooms(bond_t bond);
 bool advance(pet_t *p, int64_t ms, bool press);
 int remaining_ms(const pet_t *p, int64_t ms);
 int duration_ms(const pet_t *p);

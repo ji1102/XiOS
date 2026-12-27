@@ -70,5 +70,9 @@ int main(void)
     int n = control_state(&c, due + 10, json, sizeof json);
     assert(n > 0 && n < (int)sizeof json);
     assert(strstr(json, "\"affinity\":2") && strstr(json, "\"level\":2"));
+    uint8_t g[XIZAI_GARDEN_SIZE];
+    link_garden(&c, g);
+    assert(strstr(json, "\"flowers\":1") && g[3] == 1);
+    assert(g[1] == QUIET && g[2] == 2 && g[8] == 2 && g[12] == 1 && g[14] == 1);
     puts("Invitation, preference, expiry, BLE/web, cooldown and sleep OK");
 }
