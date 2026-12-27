@@ -39,6 +39,7 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
     private var pendingCmd: ByteArray? = null
     private var bondReceiver: BroadcastReceiver? = null
     private var pairingAddr: String? = null
+    private var waitingForBond = false
 
     private val stopScanTask = Runnable {
         val live = found.values.count { it.rssi != null }
@@ -56,7 +57,14 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         cb.onConnState(ConnState.DISCONNECTED, message)
     }
     private val bondTimeoutTask = Runnable {
-        if (pairingAddr != null) fail("配对超时，请检查手机通知栏并重试")
+        if (waitingForBond) {
+            val msg = when (gatt?.device?.bondState) {
+                BluetoothDevice.BOND_BONDING -> "系统配对超时，请检查蓝牙配对通知和 C3 屏幕"
+                BluetoothDevice.BOND_BONDED -> "系统已配对，但加密状态读取超时"
+                else -> "未收到系统配对请求，请确认 C3 固件和手机蓝牙状态"
+            }
+            fail(msg)
+        }
     }
 
     fun savedAddress(): String? = prefs.getString("last_addr", null)
@@ -124,7 +132,8 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         val dev = try { ad.getRemoteDevice(address) } catch (_: Exception) { null }
             ?: return cb.onConnState(ConnState.DISCONNECTED, "无效设备地址")
         val name = displayName ?: try { dev.name } catch (_: Exception) { null }
-        // 先明确走 LE，并确认熹仔服务，再在同一条连接上发起配对。
+        // C3 在连接后即可请求加密，必须先监听绑定状态，避免漏掉早到的广播。
+        observeBond(dev)
         openGatt(dev, name)
     }
 
@@ -152,6 +161,7 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         main.removeCallbacks(bondTimeoutTask)
         unregisterBond()
         pairingAddr = null
+        waitingForBond = false
         connGen++
         busy = false
         pendingCmd = null
@@ -178,9 +188,16 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         disconnect(clearSaved = false, notify = false)
     }
 
-    private fun startPairing(dev: BluetoothDevice) {
+    private fun waitForBond() {
+        if (waitingForBond) return
+        waitingForBond = true
+        main.removeCallbacks(opTimeoutTask)
+        main.postDelayed(bondTimeoutTask, 45_000L)
+        cb.onConnState(ConnState.PAIRING, "系统正在配对，请查看蓝牙通知，并输入 C3 显示的六位码")
+    }
+
+    private fun observeBond(dev: BluetoothDevice) {
         pairingAddr = dev.address
-        cb.onConnState(ConnState.PAIRING, "已找到熹仔，请在系统弹窗或通知栏输入 C3 的六位配对码")
         unregisterBond()
         val r = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
@@ -189,14 +206,18 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
                 val d = getDeviceExtra(intent) ?: return
                 if (d.address != pairingAddr) return
                 when (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)) {
+                    BluetoothDevice.BOND_BONDING -> waitForBond()
                     BluetoothDevice.BOND_BONDED -> {
                         main.removeCallbacks(bondTimeoutTask)
-                        unregisterBond()
-                        pairingAddr = null
-                        readStatus()
+                        waitingForBond = false
+                        cb.onConnState(ConnState.CONNECTING, "系统已配对，正在确认加密连接")
+                        main.removeCallbacks(opTimeoutTask)
+                        if (statusChar == null || busy) main.postDelayed(opTimeoutTask, 15_000L)
+                        else readStatus()
                     }
                     BluetoothDevice.BOND_NONE -> {
-                        fail("系统配对未完成，请重新扫描并核对六位码")
+                        if (intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, -1) == BluetoothDevice.BOND_BONDING)
+                            fail("系统配对未完成，请核对六位码和手机蓝牙通知")
                     }
                 }
             }
@@ -204,19 +225,6 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         bondReceiver = r
         val f = IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
         if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(r, f, Context.RECEIVER_EXPORTED) else ctx.registerReceiver(r, f)
-        main.postDelayed(bondTimeoutTask, 45_000L)
-        when (dev.bondState) {
-            BluetoothDevice.BOND_BONDED -> {
-                main.removeCallbacks(bondTimeoutTask)
-                unregisterBond()
-                pairingAddr = null
-                readStatus()
-            }
-            BluetoothDevice.BOND_BONDING -> Unit
-            else -> if (!dev.createBond() && dev.bondState == BluetoothDevice.BOND_NONE) {
-                fail("系统未能发起配对，请检查蓝牙权限后重试")
-            }
-        }
     }
 
     @Suppress("DEPRECATION")
@@ -241,10 +249,10 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
                 main.post {
                     if (gen != connGen) return@post
                     if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
-                        cb.onConnState(ConnState.CONNECTING, "蓝牙已连接，正在确认熹仔服务")
+                        if (!waitingForBond) cb.onConnState(ConnState.CONNECTING, "蓝牙已连接，正在确认熹仔服务")
                         if (!g.discoverServices()) fail("无法查询熹仔服务，请重连")
                     } else {
-                        val pairing = pairingAddr != null
+                        val pairing = waitingForBond
                         disconnect(clearSaved = false, notify = false)
                         cb.onConnState(ConnState.DISCONNECTED, (if (pairing) "配对时断开" else "连接已断开") + " (code=$status)")
                     }
@@ -259,8 +267,9 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
                     cmdChar = svc?.getCharacteristic(UUID.fromString(Protocol.CHAR_CMD_UUID))
                     if (status == BluetoothGatt.GATT_SUCCESS && statusChar != null && cmdChar != null) {
                         main.removeCallbacks(opTimeoutTask)
-                        if (g.device.bondState == BluetoothDevice.BOND_BONDED) readStatus()
-                        else startPairing(g.device)
+                        // 已在配对就等完成事件，否则只读受保护状态，不并发显式发起第二次配对。
+                        if (g.device.bondState == BluetoothDevice.BOND_BONDING) waitForBond()
+                        else if (!waitingForBond) readStatus()
                     } else {
                         disconnect(clearSaved = false, notify = false)
                         cb.onConnState(ConnState.DISCONNECTED, "未发现熹仔服务")
@@ -297,8 +306,18 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
             main.removeCallbacks(opTimeoutTask)
             busy = false
             val state = if (status == BluetoothGatt.GATT_SUCCESS && value != null) Protocol.parseStatus(value) else null
+            if (!ready && (status == BluetoothGatt.GATT_INSUFFICIENT_AUTHENTICATION ||
+                    status == BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION) &&
+                    (waitingForBond || gatt?.device?.bondState == BluetoothDevice.BOND_BONDING)) {
+                waitForBond()
+                return@post
+            }
             if (state == null) return@post fail("无法读取熹仔状态，请确认配对后重连 ($status)")
             if (!ready) {
+                main.removeCallbacks(bondTimeoutTask)
+                waitingForBond = false
+                unregisterBond()
+                pairingAddr = null
                 val dev = gatt?.device ?: return@post
                 val name = dev.name ?: "熹仔"
                 prefs.edit().putString("last_addr", dev.address).putString("last_name", name).apply()

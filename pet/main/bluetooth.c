@@ -85,9 +85,9 @@ static const struct ble_gatt_svc_def services[] = {
     {0}
 };
 
-static void show_code(int code)
+static bool show_code(int code)
 {
-    if (!xSemaphoreTake(gate, pdMS_TO_TICKS(500))) return;
+    if (!xSemaphoreTake(gate, pdMS_TO_TICKS(500))) return false;
     if (code >= 0) {
         snprintf(ctrl->ble_code, sizeof ctrl->ble_code, "%06d", code);
         ctrl->ble_until = esp_timer_get_time()/1000 + 30000;
@@ -96,17 +96,26 @@ static void show_code(int code)
         memset(ctrl->ble_code, 0, sizeof ctrl->ble_code);
     }
     xSemaphoreGive(gate);
+    return true;
 }
 
 static int gap_event(struct ble_gap_event *event, void *arg)
 {
     switch (event->type) {
-    case BLE_GAP_EVENT_CONNECT:
-        if (event->connect.status) advertise();
-        else report("connected");
+    case BLE_GAP_EVENT_CONNECT: {
+        if (event->connect.status) {
+            advertise();
+            break;
+        }
+        // 每条 LE 连接仅请求一次安全升级。已有绑定由系统恢复加密。
+        int rc = ble_gap_security_initiate(event->connect.conn_handle);
+        ESP_LOGI(tag, "security request rc=%d", rc);
+        report("connected");
         break;
+    }
     case BLE_GAP_EVENT_DISCONNECT:
         show_code(-1);
+        ESP_LOGI(tag, "disconnect reason=%d", event->disconnect.reason);
         report("disconnected");
         advertise();
         break;
@@ -114,19 +123,27 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         advertise();
         break;
     case BLE_GAP_EVENT_PASSKEY_ACTION: {
+        ESP_LOGI(tag, "pairing action=%d", event->passkey.params.action);
         if (event->passkey.params.action != BLE_SM_IOACT_DISP) return BLE_HS_ENOTSUP;
         struct ble_sm_io io = {.action = BLE_SM_IOACT_DISP};
         io.passkey = esp_random() % 1000000;
-        show_code((int)io.passkey);
+        if (!show_code((int)io.passkey)) {
+            ESP_LOGW(tag, "pairing display busy");
+            ble_gap_terminate(event->passkey.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+            return BLE_HS_EBUSY;
+        }
         int rc = ble_sm_inject_io(event->passkey.conn_handle, &io);
+        ESP_LOGI(tag, "pairing display rc=%d", rc);
         if (rc) show_code(-1);
         return rc;
     }
     case BLE_GAP_EVENT_ENC_CHANGE:
         show_code(-1);
+        ESP_LOGI(tag, "encryption status=%d", event->enc_change.status);
         report(event->enc_change.status ? "pair failed" : "encrypted");
         break;
     case BLE_GAP_EVENT_REPEAT_PAIRING:
+        ESP_LOGI(tag, "repeat pairing requested");
         // 只在用户主动打开设备配对信息时允许替换已失效的绑定。
         if (xSemaphoreTake(gate, pdMS_TO_TICKS(300))) {
             bool allow = ctrl->show_pairing && ctrl->info_until > esp_timer_get_time()/1000;
