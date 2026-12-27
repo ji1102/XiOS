@@ -368,6 +368,72 @@ static void idle_character(int y, int lv, int beat, idle_frame_t f) {
     }
 }
 
+static void heart(int x, int y)
+{
+    oval(x-3, y-2, 3, 3, ROSE);
+    oval(x+3, y-2, 3, 3, ROSE);
+    for (int i = 0; i <= 5; ++i) box(x-5+i, y+i, 11-2*i, 1, ROSE);
+    box(x-4, y-4, 3, 2, PINK);
+    box(x-4, y-3, 1, 1, WHITE);
+}
+
+// 花园只看回应次数。未开花时也有小芽，不需要先完成专注。
+static void garden(bond_t bond, int beat)
+{
+    const int total = (int)bond.pats + bond.waves;
+    static const int milestones[] = {1, 3, 7, 15, 30};
+    static const int xs[] = {60, 39, 81, 18, 102};
+    static const int ys[] = {93, 98, 98, 94, 94};
+    oval(5, 112, 48, 20, DUSK);
+    oval(118, 111, 45, 19, DUSK);
+    oval(60, 119, 72, 18, HAZE);
+    oval(60, 120, 71, 14, DUSK);
+    for (int i = 0; i < 5; i++) {
+        int x = xs[i], y = ys[i];
+        bool open = total >= milestones[i];
+        box(x-1, y+3, 3, 108-y, TEAL);
+        oval(x-3, y+8, 3, 1, TEAL);
+        oval(x+3, y+6, 3, 1, MINT);
+        if (open) {
+            enum color petal = i == 0 ? GOLD : (i < 3 ? PINK : LILAC);
+            for (int d = -1; d <= 1; d += 2) {
+                oval(x+3*d, y, 2, 2, petal);
+                oval(x, y+3*d, 2, 2, petal);
+            }
+            oval(x, y, 2, 2, LIGHT);
+            if (beat == (i&1)) spark(x+6, y-4, 1, WHITE);
+        } else {
+            oval(x, y+2, 2, 3, TEAL);
+            box(x-1, y, 2, 3, MINT);
+        }
+        oval(x, 111, 5, 1, NIGHT);
+    }
+}
+
+static void social_scene(enum social_cue cue, int beat, int step)
+{
+    if (cue == ASK_PAT || cue == ASK_WAVE) {
+        int y = 16 - beat;
+        oval(85, y+12, 2, 2, WHITE);
+        oval(90, y+9, 3, 3, WHITE);
+        oval(99, y, 13, 11, WHITE);
+        if (cue == ASK_PAT) heart(99, y);
+        else {
+            oval(99, y, 6, 6, AMBER);
+            spark(99, y, 8, GOLD);
+        }
+    } else if (cue == GOT_PAT || cue == GOT_WAVE) {
+        for (int i = 0; i < 3; ++i) {
+            int age = step - 5*i;
+            if (age < 0 || age > 13) continue;
+            int x = i == 1 ? 19+age/3 : 101-age/3;
+            int y = 53-3*age;
+            if (cue == GOT_PAT) heart(x, y);
+            else spark(x, y, 4 + age%3, LIGHT);
+        }
+    }
+}
+
 static void digit(int x, int n)
 {
     static const uint8_t rows[10][7] = {
@@ -385,31 +451,26 @@ static void digit(int x, int n)
 
 static void clock_face(const pet_t *p, int left)
 {
-    enum phase phase = p->phase;
     int t = (left+999)/1000;
-    enum color accent = phase == BREAK ? LILAC : phase == FOCUS ? MINT : GOLD;
+    enum color accent = p->phase == BREAK ? LILAC : MINT;
     digit(30, t/600);
     digit(44, t/60%10);
     digit(66, t%60/10);
     digit(80, t%10);
     box(59, 94, 3, 3, accent);
     box(59, 100, 3, 3, accent);
-    if (phase == IDLE) {
-        for (int i = 0; i < 5; i++) box(15+i, 94+i, 1, 9-2*i, GOLD);
-    } else {
-        int total = duration_ms(p);
-        box(21, 112, 79, 2, HAZE);
-        box(21, 112, 79*left/total, 2, accent);
-        if (p->paused_ms) {
-            box(13, 94, 3, 10, GOLD);
-            box(18, 94, 3, 10, GOLD);
-        }
+    int total = duration_ms(p);
+    box(21, 112, 79, 2, HAZE);
+    box(21, 112, 79*left/total, 2, accent);
+    if (p->paused_ms) {
+        box(13, 94, 3, 10, GOLD);
+        box(18, 94, 3, 10, GOLD);
     }
 }
 
 void scene(const pet_t *p, int64_t ms, idle_frame_t idle_f)
 {
-    int lv = level(p->rounds);
+    int lv = level(affinity(p->bond));
     int beat = (ms/750)%2;
     int left = remaining_ms(p, ms);
     int jump = 0, y = 27 + beat;
@@ -445,12 +506,10 @@ void scene(const pet_t *p, int64_t ms, idle_frame_t idle_f)
             box(x-1, top+6, 8, 2, LILAC);
         }
     }
-    clock_face(p, left);
     if (p->phase == IDLE) {
-        for (int i = 0; i < 5; i++) {
-            int x = 40 + i*10;
-            oval(x, 113, 3, 3, i < lv ? AMBER : HAZE);
-            if (i < lv) oval(x, 112, 2, 2, LIGHT);
-        }
+        garden(p->bond, beat);
+        social_scene(p->cue, beat, idle_f.step);
+    } else {
+        clock_face(p, left);
     }
 }

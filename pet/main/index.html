@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>熹仔 · 专注控制台</title>
+<title>熹仔的小花园</title>
 <style>
 :root{
   --bg:#0b0e18;--card:#131829;--card2:#1a2138;--line:rgba(255,255,255,.09);
@@ -50,7 +50,9 @@ body{display:flex;justify-content:center;padding:12px}
 .lv-bar{margin-top:10px;background:rgba(255,255,255,.06);height:6px;border-radius:99px;overflow:hidden}
 .lv-fill{height:100%;background:linear-gradient(90deg,var(--gold),var(--mint));width:0%;transition:width .3s}
 .lv-txt{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:5px}
-.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:var(--card);padding:5px;border-radius:14px;border:1px solid var(--line)}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;background:var(--card);padding:5px;border-radius:14px;border:1px solid var(--line)}
+#tab-tools{text-align:center}
+#phaseLbl{font-size:15px;letter-spacing:0}
 .tab{background:transparent;border:none;color:var(--muted);padding:9px 4px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer}
 .tab.on{background:var(--card2);color:var(--text)}
 .panel{display:none;flex-direction:column;gap:12px}
@@ -74,7 +76,7 @@ input:focus{border-color:var(--gold)}
 <div class="app">
   <div id="loginView" class="card login-box">
     <div class="sprite-wrap" id="loginSprite"></div>
-    <div style="font-size:18px;font-weight:700">熹仔 · 专注控制台</div>
+    <div style="font-size:18px;font-weight:700">熹仔的小花园</div>
     <div style="font-size:13px;color:var(--muted)">输入熹仔屏幕上的 8 位 WEB PIN</div>
     <form id="loginForm" class="field" autocomplete="off">
       <input id="pinInput" type="password" inputmode="numeric" maxlength="8" aria-label="8 位网页 PIN" placeholder="8 位数字 PIN" required>
@@ -99,28 +101,28 @@ input:focus{border-color:var(--gold)}
 
     <div class="card hero">
       <div class="sprite-wrap bob" id="heroSprite"></div>
-      <div id="phaseLbl" class="phase-lbl idle">待机中</div>
-      <div id="timerTxt" class="timer">25:00</div>
+      <div id="phaseLbl" class="phase-lbl idle" aria-live="polite">在花园里等你</div>
       <div id="wakeWrap" class="actions hide" style="margin-bottom:8px">
         <button id="wakeBtn" class="btn mint" type="button">唤醒屏幕</button>
       </div>
-      <div class="actions" id="mainActions"></div>
       <div class="stats">
-        <div class="stat"><div id="stRounds" class="stat-v">0</div><div class="stat-k">已完成轮数</div></div>
-        <div class="stat"><div id="stDew" class="stat-v gold">0 滴</div><div class="stat-k">光露</div></div>
-        <div class="stat"><div id="stMin" class="stat-v">0</div><div class="stat-k">累计分钟</div></div>
+        <div class="stat"><div id="stBond" class="stat-v gold">0</div><div class="stat-k">亲密度</div></div>
+        <div class="stat"><div id="stReplies" class="stat-v">0</div><div class="stat-k">回应邀请</div></div>
+        <div class="stat"><div id="stBloom" class="stat-v">0 / 5</div><div class="stat-k">花朵</div></div>
       </div>
       <div class="lv-bar"><div id="lvFill" class="lv-fill"></div></div>
-      <div class="lv-txt"><span id="lvCur">Lv.1</span><span id="lvNext">距下一级还需 1 轮</span></div>
+      <div class="lv-txt"><span id="lvCur">Lv.1</span><span id="lvNext">再回应 1 次升级</span></div>
     </div>
 
     <div class="tabs">
       <button class="tab on" data-tab="play" type="button">互动</button>
+      <button class="tab" data-tab="tools" type="button">工具</button>
       <button class="tab" data-tab="set" type="button">设置</button>
       <button class="tab" data-tab="wifi" type="button">网络</button>
     </div>
 
     <div id="tab-play" class="card panel on">
+      <div class="hint" id="invitation">熹仔冒出气泡时，摸摸头或打招呼就能养花。错过也没关系。</div>
       <div class="grid2">
         <button class="btn" data-cmd="pat" type="button">摸摸头</button>
         <button class="btn" data-cmd="hello" type="button">打招呼</button>
@@ -133,6 +135,13 @@ input:focus{border-color:var(--gold)}
         <button class="btn sm" data-act="4" type="button">偷看</button>
         <button class="btn sm" data-act="5" type="button">揉脸</button>
       </div>
+    </div>
+
+    <div id="tab-tools" class="card panel">
+      <div>番茄钟</div>
+      <div id="timerTxt" class="timer">25:00</div>
+      <div class="actions" id="mainActions"></div>
+      <div class="hint" id="focusTotals"></div>
     </div>
 
     <div id="tab-set" class="card panel">
@@ -352,7 +361,8 @@ function renderActions(){
 function render(){
   if(!state)return;
   renderNet();
-  const pMap={idle:"待机中",focus:state.paused?"专注已暂停":"专注中",break:state.paused?"休息已暂停":"休息中"};
+  const cues={quiet:"在花园里等你",askPat:"可以摸摸我的头吗？",askWave:"嘿，和我打个招呼吧！",pat:"好舒服，再靠近一点。",wave:"收到！送你一颗星。"};
+  const pMap={idle:cues[state.cue]||cues.quiet,focus:state.paused?"专注已暂停":"陪你专注中",break:state.paused?"休息已暂停":"一起休息吧"};
   const pl=$("phaseLbl");
   pl.textContent=pMap[state.phase]||"待机中";
   pl.className="phase-lbl "+(state.phase==="break"?"rest":state.phase==="idle"?"idle":"");
@@ -362,9 +372,13 @@ function render(){
   $("logoutBtn").disabled=busy;
   renderActions();
 
-  $("stRounds").textContent=state.rounds;
-  $("stDew").textContent=state.rounds+" 滴";
-  $("stMin").textContent=state.minutes;
+  const bond=state.affinity||0, replies=(state.pats||0)+(state.waves||0);
+  $("stBond").textContent=bond;
+  $("stReplies").textContent=replies;
+  $("stBloom").textContent=[1,3,7,15,30].filter(n=>n<=replies).length+" / 5";
+  $("invitation").textContent=state.phase!=="idle"?"番茄钟正在使用，去「工具」查看。":
+    "熹仔冒出气泡时，摸摸头或打招呼就能养花。错过也没关系。";
+  $("focusTotals").textContent="累计专注 "+state.rounds+" 轮 · "+state.minutes+" 分钟";
 
   const lv=state.level||1;
   $("lvCur").textContent="Lv."+lv;
@@ -375,9 +389,9 @@ function render(){
     $("lvNext").textContent="已达最高等级";
     $("lvFill").style.width="100%";
   }else{
-    const need=Math.max(0,nextMin-state.rounds);
-    $("lvNext").textContent="距下一级还需 "+need+" 轮";
-    const pct=nextMin>curMin?Math.min(100,Math.max(0,((state.rounds-curMin)/(nextMin-curMin))*100)):100;
+    const need=Math.max(0,nextMin-bond);
+    $("lvNext").textContent="再回应 "+need+" 次升级";
+    const pct=nextMin>curMin?Math.min(100,Math.max(0,((bond-curMin)/(nextMin-curMin))*100)):100;
     $("lvFill").style.width=pct+"%";
   }
 

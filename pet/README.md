@@ -22,12 +22,20 @@
 - 避免使用隔离设备的访客网络或校园网。若已保存的是自己的手机热点，暂时关闭该热点即可让 C3 超时回到设备热点。网页认证、企业认证与仅 5 GHz 的网络暂不支持。
 - 页面经本地 HTTP 通信，使用可信网络。路由器密码只在设备热点模式下提交，成功后保存在设备 NVS，未启用闪存加密。无需把密码、PIN 或配对屏照片发给任何人。共享电脑上用完点「退出」。
 
-## 功能与验收
+## 花园版验收
+
+源代码已更新，板上的旧版尚未升级。以下步骤供获准升级后验证。
+
+1. 免按键连接后观察五株小芽，空闲约 30 秒等气泡。网页默认打开「互动」，番茄钟在「工具」内。
+2. 通过 App 或网页回应邀请，第一次应开一朵花。连续点两次仍只计一次。新一轮邀请到来时，试试另一种回应。
+3. 重启后核对花朵、亲密度和互动偏好，确认旧轮数、设置和绑定未丢失。忽略邀请应无惩罚，息屏、配对或专注时不弹出邀请。
+
+## 可选工具与互动
 
 - 默认专注 25 分钟，休息 5 分钟。待机时可调专注 1～90 分钟、休息 1～30 分钟、亮度 10%～100%、自动息屏 0～60 分钟。0 表示不自动息屏。网页或短按按键可唤醒。
-- 完成一轮得 1 滴光露。累计 0、1、4、12、30 轮解锁五个成长阶段。切换前的历史轮次按每轮 25 分钟折算，之后按实际设置累加。取消未完成的专注不加分，取消休息不扣已得光露。
+- 亲密度和花朵只通过回应主动邀请获得。首次升级保留已解锁外形。[成长规则](../docs/立项与需求.md)
 - 待机可摸摸头、打招呼或指定动作。摸头、打招呼分别复用揉脸和偷看的反应。
-- 实物验收可将专注、休息各设为 1 分钟。按开始、暂停、继续，关掉网页再打开。确认时间同步、结束只增加一轮，休息结束回到待机。重新上电应保留轮数与设置。测试轮会真实记入成长。
+- 实物验收可将专注、休息各设为 1 分钟。按开始、暂停、继续，关掉网页再打开。确认时间同步、结束只增加一轮，休息结束回到待机。重新上电应保留轮数与设置。测试轮会真实记入专注统计。
 
 ## 开发复测
 
@@ -43,6 +51,8 @@ idf.py -C pet -B "$PWD/pet/build/ble" -D "SDKCONFIG=$PWD/pet/sdkconfig.ble" buil
 $json = "$env:IDF_PATH/components/json/cJSON"
 gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ipet/main "-I$json" pet/main/pet.c pet/main/control.c "$json/cJSON.c" pet/tests/control_test.c -o "$env:TEMP/xizai_control_test.exe"
 & "$env:TEMP/xizai_control_test.exe"
+gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ipet/main "-I$json" pet/main/pet.c pet/main/control.c pet/main/link.c "$json/cJSON.c" pet/tests/companion_test.c -o "$env:TEMP/xizai_companion_test.exe"
+& "$env:TEMP/xizai_companion_test.exe"
 ```
 
 [网页](main/index.html)随应用一起编译。网页带上上次读到的版本号提交操作，[控制层](main/control.c)拒绝过期命令。[网络模块](main/network.c)处理切换和重试，[计时模块](main/pet.c)按本机单调时钟结算，网页只读取状态和发命令。

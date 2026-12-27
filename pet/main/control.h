@@ -26,6 +26,8 @@ typedef struct {
     int64_t animation_start;
     idle_action_t forced;
     bool save_settings;
+    bool save_bond;
+    int64_t next_invite, invite_until;
     char ble_code[7];
     int64_t ble_until;
 } control_t;

@@ -5,6 +5,10 @@
 
 enum phase { IDLE, FOCUS, BREAK };
 enum pet_cmd { START, PAUSE, RESUME, CANCEL };
+// 只有回应主动邀请才会增加亲密记录，和专注光露各自独立。
+typedef struct { uint16_t pats, waves, legacy; } bond_t;
+static inline uint32_t affinity(bond_t b) { return (uint32_t)b.pats + b.waves + b.legacy; }
+enum social_cue { QUIET, ASK_PAT, ASK_WAVE, GOT_PAT, GOT_WAVE };
 typedef struct {
     uint8_t focus, rest, brightness, sleep;
 } settings_t;
@@ -24,6 +28,8 @@ typedef struct {
     uint32_t minutes;
     uint32_t rev;
     settings_t settings;
+    bond_t bond;
+    enum social_cue cue;
 } pet_t;
 
 int level(uint32_t rounds);

@@ -38,6 +38,48 @@ bool control_take_rebind(control_t *c, int64_t ms)
     return true;
 }
 
+enum { FIRST_INVITE = 30000, INVITE_WINDOW = 30000, INVITE_GAP = 15 * 60000 };
+
+static bool invited(const control_t *c, int64_t ms)
+{
+    return (c->pet.cue == ASK_PAT || c->pet.cue == ASK_WAVE) &&
+           ms < c->invite_until && control_screen(c, ms) == SCREEN_PET &&
+           c->pet.phase == IDLE;
+}
+
+// 只在可见的自由活动时间发起。忽略邀请不扣分，也不会延长亮屏时间。
+static void social_tick(control_t *c, int64_t ms)
+{
+    pet_t *p = &c->pet;
+    if (p->phase != IDLE || control_screen(c, ms) != SCREEN_PET) {
+        p->cue = QUIET;
+        // 从恢复可见的第一帧开始算，不把等待连接或息屏的时间算进去。
+        if (c->next_invite <= ms + FIRST_INVITE) c->next_invite = 0;
+        return;
+    }
+    if (c->forced) return;
+    if (invited(c, ms)) return;
+    p->cue = QUIET;
+    if (!c->next_invite) c->next_invite = ms + FIRST_INVITE;
+    if (ms < c->next_invite) return;
+    p->cue = p->bond.waves > p->bond.pats ? ASK_WAVE : ASK_PAT;
+    c->invite_until = ms + INVITE_WINDOW;
+    c->next_invite = c->invite_until + INVITE_GAP;
+}
+
+static void respond(control_t *c, int64_t ms, bool pat)
+{
+    pet_t *p = &c->pet;
+    if (invited(c, ms)) {
+        uint16_t *count = pat ? &p->bond.pats : &p->bond.waves;
+        if (*count < UINT16_MAX) {
+            ++*count;
+            c->save_bond = true;
+        }
+    }
+    p->cue = pat ? GOT_PAT : GOT_WAVE;
+}
+
 void control_action(control_t *c, int64_t ms, idle_frame_t *frame)
 {
     if (c->pet.phase != IDLE) {
@@ -52,6 +94,7 @@ void control_action(control_t *c, int64_t ms, idle_frame_t *frame)
     }
     if (c->pet.settings.sleep && ms >= c->info_until &&
         ms - c->activity >= c->pet.settings.sleep * 60000) c->asleep = true;
+    social_tick(c, ms);
 }
 
 static const char *string_arg(cJSON *obj, const char *key)
@@ -82,6 +125,7 @@ static int apply(control_t *c, cJSON *obj, int64_t ms)
             if (!pet_command(p, ms, (enum pet_cmd)i)) return 409;
             control_wake(c, ms);
             c->forced = IDLE_NONE;
+            p->cue = QUIET;
             return 200;
         }
     }
@@ -97,6 +141,8 @@ static int apply(control_t *c, cJSON *obj, int64_t ms)
         int action = !strcmp(cmd, "pat") ? IDLE_CHEEK :
                      !strcmp(cmd, "hello") ? IDLE_PEEK : small_int(obj, "action");
         if (action < IDLE_YAWN || action > IDLE_CHEEK) return 400;
+        if (!strcmp(cmd, "play")) p->cue = QUIET;
+        else respond(c, ms, !strcmp(cmd, "pat"));
         c->animation_start = ms;
         c->forced = (idle_action_t)action;
     } else if (!strcmp(cmd, "repair")) {
@@ -150,15 +196,18 @@ int control_state(const control_t *c, int64_t ms, char *out, size_t size)
 {
     static const char *const phases[] = {"idle", "focus", "break"};
     static const char *const modes[] = {"ap", "joining", "sta"};
+    static const char *const cues[] = {"quiet", "askPat", "askWave", "pat", "wave"};
     const pet_t *p = &c->pet;
     settings_t s = p->settings;
     return snprintf(out, size,
         "{\"phase\":\"%s\",\"paused\":%s,\"seconds\":%d,\"rev\":%" PRIu32
         ",\"rounds\":%" PRIu32 ",\"level\":%d,\"minutes\":%" PRIu32
+        ",\"affinity\":%" PRIu32 ",\"pats\":%u,\"waves\":%u,\"cue\":\"%s\""
         ",\"focus\":%u,\"rest\":%u,\"brightness\":%u,\"sleep\":%u,"
         "\"asleep\":%s,\"mode\":\"%s\",\"ip\":\"%s\",\"saved\":%s}",
         phases[p->phase], p->paused_ms ? "true" : "false", (remaining_ms(p, ms)+999)/1000,
-        p->rev, p->rounds, level(p->rounds), p->minutes, s.focus, s.rest,
+        p->rev, p->rounds, level(affinity(p->bond)), p->minutes,
+        affinity(p->bond), p->bond.pats, p->bond.waves, cues[p->cue], s.focus, s.rest,
         s.brightness, s.sleep, c->asleep ? "true" : "false",
         modes[c->mode], c->ip, c->saved ? "true" : "false");
 }

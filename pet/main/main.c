@@ -96,6 +96,18 @@ static void load_pet(nvs_handle_t store, pet_t *p)
     size_t n = sizeof p->settings;
     if (nvs_get_blob(store, "settings", &p->settings, &n) != ESP_OK ||
         n != sizeof p->settings || !valid_settings(p->settings)) p->settings = DEFAULT_SETTINGS;
+    // 首次升级保留已获得的外形进度。此后专注只计入工具统计。
+    bond_t saved;
+    n = sizeof saved;
+    result = nvs_get_blob(store, "bond_v1", &saved, &n);
+    if (result == ESP_OK && n == sizeof saved) {
+        p->bond = saved;
+    } else if (result == ESP_ERR_NVS_NOT_FOUND) {
+        p->bond.legacy = p->rounds < 30 ? (uint16_t)p->rounds : 30;
+        result = nvs_set_blob(store, "bond_v1", &p->bond, sizeof p->bond);
+        if (result == ESP_OK) result = nvs_commit(store);
+        if (result != ESP_OK) ESP_LOGW("xizai", "Bond migration failed: %s", esp_err_to_name(result));
+    }
 }
 
 // 按住三秒回热点。短按在松开时生效，长按不会误开一轮。
@@ -165,6 +177,12 @@ void app_main(void)
             c.save_settings = false;
         }
         network_step(&c, now);
+        if (c.save_bond) {
+            esp_err_t result = nvs_set_blob(save, "bond_v1", &c.pet.bond, sizeof c.pet.bond);
+            if (result == ESP_OK) result = nvs_commit(save);
+            if (result != ESP_OK) ESP_LOGW("xizai", "Bond save failed: %s", esp_err_to_name(result));
+            c.save_bond = false;
+        }
         if (now >= next) {
             idle_frame_t frame = idle_tick(&idle, now, c.pet.phase == IDLE &&
                 !c.forced && control_screen(&c, now) == SCREEN_PET);
