@@ -51,11 +51,7 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         cb.onConnState(ConnState.DISCONNECTED, message)
     }
     private val bondTimeoutTask = Runnable {
-        if (pairingAddr != null) {
-            unregisterBond()
-            pairingAddr = null
-            cb.onConnState(ConnState.DISCONNECTED, "配对超时，请确认 C3 屏上 6 位配对码后重试")
-        }
+        if (pairingAddr != null) fail("配对超时，请检查手机通知栏并重试")
     }
 
     fun savedAddress(): String? = prefs.getString("last_addr", null)
@@ -100,7 +96,8 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         val dev = try { ad.getRemoteDevice(address) } catch (_: Exception) { null }
             ?: return cb.onConnState(ConnState.DISCONNECTED, "无效设备地址")
         val name = displayName ?: try { dev.name } catch (_: Exception) { null }
-        if (dev.bondState == BluetoothDevice.BOND_BONDED) openGatt(dev, name) else startPairing(dev, name)
+        // 先明确走 LE，并确认熹仔服务，再在同一条连接上发起配对。
+        openGatt(dev, name)
     }
 
     fun reconnectSaved() {
@@ -142,12 +139,13 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         disconnect(clearSaved = false, notify = false)
     }
 
-    private fun startPairing(dev: BluetoothDevice, label: String?) {
+    private fun startPairing(dev: BluetoothDevice) {
         pairingAddr = dev.address
-        cb.onConnState(ConnState.PAIRING, "请在系统弹窗输入 C3 屏上 6 位 PAIR CODE")
+        cb.onConnState(ConnState.PAIRING, "已找到熹仔，请在系统弹窗或通知栏输入 C3 的六位配对码")
         unregisterBond()
         val r = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
+                if (bondReceiver !== this) return
                 if (intent?.action != BluetoothDevice.ACTION_BOND_STATE_CHANGED) return
                 val d = getDeviceExtra(intent) ?: return
                 if (d.address != pairingAddr) return
@@ -156,13 +154,10 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
                         main.removeCallbacks(bondTimeoutTask)
                         unregisterBond()
                         pairingAddr = null
-                        openGatt(d, label)
+                        readStatus()
                     }
                     BluetoothDevice.BOND_NONE -> {
-                        main.removeCallbacks(bondTimeoutTask)
-                        unregisterBond()
-                        pairingAddr = null
-                        cb.onConnState(ConnState.DISCONNECTED, "配对未完成，请核对配对码后重试")
+                        fail("系统配对未完成，请重新扫描并核对六位码")
                     }
                 }
             }
@@ -171,11 +166,17 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         val f = IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
         if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(r, f, Context.RECEIVER_EXPORTED) else ctx.registerReceiver(r, f)
         main.postDelayed(bondTimeoutTask, 45_000L)
-        if (!dev.createBond()) {
-            main.removeCallbacks(bondTimeoutTask)
-            unregisterBond()
-            pairingAddr = null
-            cb.onConnState(ConnState.DISCONNECTED, "无法发起系统配对")
+        when (dev.bondState) {
+            BluetoothDevice.BOND_BONDED -> {
+                main.removeCallbacks(bondTimeoutTask)
+                unregisterBond()
+                pairingAddr = null
+                readStatus()
+            }
+            BluetoothDevice.BOND_BONDING -> Unit
+            else -> if (!dev.createBond() && dev.bondState == BluetoothDevice.BOND_NONE) {
+                fail("系统未能发起配对，请检查蓝牙权限后重试")
+            }
         }
     }
 
@@ -201,10 +202,12 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
                 main.post {
                     if (gen != connGen) return@post
                     if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
+                        cb.onConnState(ConnState.CONNECTING, "蓝牙已连接，正在确认熹仔服务")
                         if (!g.discoverServices()) fail("无法查询熹仔服务，请重连")
                     } else {
+                        val pairing = pairingAddr != null
                         disconnect(clearSaved = false, notify = false)
-                        cb.onConnState(ConnState.DISCONNECTED, "连接已断开 (code=$status)")
+                        cb.onConnState(ConnState.DISCONNECTED, (if (pairing) "配对时断开" else "连接已断开") + " (code=$status)")
                     }
                 }
             }
@@ -217,7 +220,8 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
                     cmdChar = svc?.getCharacteristic(UUID.fromString(Protocol.CHAR_CMD_UUID))
                     if (status == BluetoothGatt.GATT_SUCCESS && statusChar != null && cmdChar != null) {
                         main.removeCallbacks(opTimeoutTask)
-                        readStatus()
+                        if (g.device.bondState == BluetoothDevice.BOND_BONDED) readStatus()
+                        else startPairing(g.device)
                     } else {
                         disconnect(clearSaved = false, notify = false)
                         cb.onConnState(ConnState.DISCONNECTED, "未发现熹仔服务")
@@ -314,7 +318,7 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
             val dev = result.device
             val name = result.scanRecord?.deviceName ?: try { dev.name } catch (_: Exception) { null } ?: "XIZAI"
             found[dev.address] = ScannedDevice(name, dev.address, result.rssi, dev.bondState == BluetoothDevice.BOND_BONDED)
-            main.post { cb.onScanResult(found.values.toList()) }
+            if (scanning) cb.onScanResult(found.values.toList())
         }
 
         override fun onScanFailed(errorCode: Int) {

@@ -319,14 +319,23 @@ class MainActivity : Activity(), XizaiLink.Listener {
     }
 
     override fun onScanResult(devices: List<XizaiLink.ScannedDevice>) {
-        scanListBox.removeAllViews()
+        // 广播每隔约 100 ms 到达，手指按下到抬起之间不能替换按钮。
+        if (devices.isEmpty()) scanListBox.removeAllViews()
         devices.forEach { d ->
             val tag = if (d.bonded) " · 已配对" else ""
-            val b = actionBtn("${d.name}$tag (${d.rssi}dBm)", btnMuted, textMain) {
-                settingsSynced = false; settingsDirty = false; awaitingSettings = null
-                link.connect(d.address, d.name)
+            val existing = scanListBox.findViewWithTag<Button>(d.address)
+            val title = "${d.name}$tag (${d.rssi} dBm)"
+            if (existing != null) {
+                existing.text = title
+            } else {
+                val b = actionBtn(title, btnMuted, textMain) {
+                    if (!hasBlePerms()) return@actionBtn requestBlePerms()
+                    settingsSynced = false; settingsDirty = false; awaitingSettings = null
+                    link.connect(d.address, d.name)
+                }
+                b.tag = d.address
+                scanListBox.addView(b, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(6) })
             }
-            scanListBox.addView(b, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(6) })
         }
     }
 
@@ -337,6 +346,9 @@ class MainActivity : Activity(), XizaiLink.Listener {
 
     override fun onConnState(state: XizaiLink.ConnState, message: String) {
         connState = state
+        val connecting = state == XizaiLink.ConnState.CONNECTING || state == XizaiLink.ConnState.PAIRING
+        btnScan.isEnabled = !connecting
+        for (i in 0 until scanListBox.childCount) scanListBox.getChildAt(i).isEnabled = !connecting
         statusPill.text = when (state) {
             XizaiLink.ConnState.CONNECTED -> "已连接"
             XizaiLink.ConnState.CONNECTING -> "连接中"
