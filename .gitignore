@@ -2,16 +2,10 @@
 __pycache__/
 *.pyc
 .local/
-firmware/build/
-firmware/managed_components/
-firmware/sdkconfig
-firmware/sdkconfig.old
-firmware/vendor/
-/monitor_test.exe
+/companion-tests.jar
 pet/build/
 pet/sdkconfig*
 !pet/sdkconfig.defaults
-host/preview_native/build/
 android/.gradle/
 android/.idea/
 android/.kotlin/
