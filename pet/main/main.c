@@ -1,3 +1,7 @@
+#include "sdkconfig.h"
+#ifdef CONFIG_XIZAI_BLE_PROBE
+#include "ble_probe.h"
+#endif
 #include "network.h"
 #include "driver/ledc.h"
 #include "driver/gpio.h"
@@ -146,6 +150,9 @@ void app_main(void)
     assert(lock);
     network_start(&c, save, &keys);
     web_start(&c, lock, &keys);
+#ifdef CONFIG_XIZAI_BLE_PROBE
+    ble_probe_start();
+#endif
     idle_t idle;
     idle_init(&idle, esp_random());
     int64_t next = 0;
@@ -184,6 +191,13 @@ void app_main(void)
         } else {
             xSemaphoreGive(lock);
         }
+#ifdef CONFIG_XIZAI_BLE_PROBE
+        static int64_t sample_at;
+        if (now >= sample_at) {
+            ble_probe_heap("periodic");
+            sample_at = now + 10000;
+        }
+#endif
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }

@@ -1,0 +1,4 @@
+config XIZAI_BLE_PROBE
+    bool "Xizai BLE advertising experiment"
+    depends on BT_NIMBLE_ENABLED
+    default n

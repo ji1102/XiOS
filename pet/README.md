@@ -40,3 +40,17 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ipet/main "-I$json" pet/main/p
 ```
 
 [网页](main/index.html)随应用一起编译。网页带上上次读到的版本号提交操作，[控制层](main/control.c)拒绝过期命令。[网络模块](main/network.c)处理切换和重试，[计时模块](main/pet.c)按本机单调时钟结算，网页只读取状态和发命令。
+
+## 可选 BLE 广播试验（未上板）
+
+在仓库根目录运行，前两项只需 Python 3 和 GCC。最后一项需启用 ESP-IDF 5.5.4 的 C3 环境。在 **ESP-IDF 源码仓库** 中若缺少蓝牙子模块，可执行 `git submodule update --init --recursive components/bt/host/nimble/nimble`。
+
+```sh
+python pet/probe/test_probe.py
+python pet/probe/test_build.py
+python pet/probe/build.py
+```
+
+第三项只调用 build，在 pet/build 下新建独立目录，分别编译原网页配置和网页加 NimBLE 广播配置。检查目标、4 MB 闪存、单应用分区和试验开关。比较 xizai.bin 字节差和 1 MiB 余量。即使出现大小报告，也要检查退出码为 0。超限时先分析链接映射，不自动修改分区。默认构建不开启探针。
+
+探针在网页启动后初始化，控制器同步时尝试不可连接广播 XIZAI-PROBE。失败记录日志，再次同步时重新尝试，无定时重试。以后另获实物授权后，记录 ble_probe 日志中初始化前、广播开始和每 10 秒的内部堆空闲量、历史低水位及最大连续块（字节）。同时用手机观察广播，分别在热点和路由器模式反复网页登录、开始、暂停、恢复并检查计时与掉线回退。对比无广播时的网页响应和断线情况。即使通过，也需另测加密连接、重连与 GATT 操作的资源开销。
