@@ -11,14 +11,14 @@ import java.util.UUID
 class XizaiLink(private val ctx: Context, private val cb: Listener) {
     interface Listener {
         fun onScanResult(devices: List<ScannedDevice>)
-        fun onScanState(scanning: Boolean)
+        fun onScanState(scanning: Boolean, message: String)
         fun onConnState(state: ConnState, message: String)
         fun onState(state: Protocol.XizaiState)
         fun onCommandError(msg: String)
     }
 
     enum class ConnState { DISCONNECTED, PAIRING, CONNECTING, CONNECTED }
-    data class ScannedDevice(val name: String, val address: String, val rssi: Int, val bonded: Boolean)
+    data class ScannedDevice(val name: String, val address: String, val rssi: Int?, val bonded: Boolean)
 
     private val main = Handler(Looper.getMainLooper())
     private val prefs = ctx.getSharedPreferences("xizai_prefs", Context.MODE_PRIVATE)
@@ -27,7 +27,9 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
     private val found = LinkedHashMap<String, ScannedDevice>()
 
     private var scanner: BluetoothLeScanner? = null
-    private var scanning = false
+    private var activeScan: ScanCallback? = null
+    private val serviceId = ParcelUuid.fromString(Protocol.SERVICE_UUID)
+    private var sawAny = false
     private var gatt: BluetoothGatt? = null
     private var statusChar: BluetoothGattCharacteristic? = null
     private var cmdChar: BluetoothGattCharacteristic? = null
@@ -38,7 +40,10 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
     private var bondReceiver: BroadcastReceiver? = null
     private var pairingAddr: String? = null
 
-    private val stopScanTask = Runnable { stopScan() }
+    private val stopScanTask = Runnable {
+        val live = found.values.count { it.rssi != null }
+        stopScan(Discovery.summary(sawAny, live, found.size - live))
+    }
     private val pollTask = Runnable {
         if (gatt != null && statusChar != null) {
             if (!busy) readStatus()
@@ -58,34 +63,57 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
     fun savedName(): String? = prefs.getString("last_name", null)
     fun isBluetoothOn(): Boolean = adapter?.isEnabled == true
 
+    private fun listPaired(ad: BluetoothAdapter) {
+        found.clear()
+        cb.onScanResult(emptyList())
+        for (dev in ad.bondedDevices) {
+            val name = dev.name ?: continue
+            if (Discovery.pairedName(name))
+                found[dev.address] = ScannedDevice(name, dev.address, null, true)
+        }
+        if (found.isNotEmpty()) cb.onScanResult(found.values.toList())
+    }
+
     fun startScan() {
         val ad = adapter ?: return cb.onConnState(ConnState.DISCONNECTED, "设备不支持蓝牙")
         if (!ad.isEnabled) return cb.onConnState(ConnState.DISCONNECTED, "请先开启手机蓝牙")
         stopScan()
-        found.clear()
-        cb.onScanResult(emptyList())
-        scanner = ad.bluetoothLeScanner ?: return cb.onCommandError("无法获取蓝牙扫描器")
-        val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid.fromString(Protocol.SERVICE_UUID)).build()
-        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+        sawAny = false
+        val callback = newScanCallback()
+        activeScan = callback
         try {
-            scanning = true
-            cb.onScanState(true)
-            scanner?.startScan(listOf(filter), settings, scanCb)
-            main.postDelayed(stopScanTask, 10_000L)
+            listPaired(ad)
+            if (Build.VERSION.SDK_INT < 31 && !locationEnabled())
+                return stopScan("请先开启手机定位开关再扫描，或点下方已配对设备")
+            val le = ad.bluetoothLeScanner ?: return stopScan("蓝牙扫描器不可用，请重新打开手机蓝牙")
+            scanner = le
+            cb.onScanState(true, "正在搜索熹仔，请保持亮屏，最多 15 秒")
+            val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+            // 只在前台短时接收，在应用内匹配，不保存其他设备的信息。
+            le.startScan(null, settings, callback)
+            main.postDelayed(stopScanTask, 15_000L)
         } catch (_: SecurityException) {
-            scanning = false
-            cb.onScanState(false)
-            cb.onCommandError("缺少蓝牙扫描权限")
+            stopScan("蓝牙权限不足，请在手机设置中允许熹仔使用附近的设备")
+        } catch (_: IllegalStateException) {
+            stopScan("蓝牙扫描未启动，请确认蓝牙已开启")
         }
     }
 
-    fun stopScan() {
+    @Suppress("DEPRECATION")
+    private fun locationEnabled(): Boolean {
+        if (Build.VERSION.SDK_INT >= 28)
+            return ctx.getSystemService(android.location.LocationManager::class.java)?.isLocationEnabled == true
+        return android.provider.Settings.Secure.getInt(ctx.contentResolver,
+            android.provider.Settings.Secure.LOCATION_MODE, 0) != 0
+    }
+
+    fun stopScan(message: String = "") {
         main.removeCallbacks(stopScanTask)
-        if (scanning) {
-            scanning = false
-            try { scanner?.stopScan(scanCb) } catch (_: Exception) {}
-            cb.onScanState(false)
-        }
+        val callback = activeScan ?: return
+        activeScan = null
+        try { scanner?.stopScan(callback) } catch (_: Exception) {}
+        scanner = null
+        cb.onScanState(false, message)
     }
 
     fun connect(address: String, displayName: String? = null) {
@@ -101,8 +129,19 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
     }
 
     fun reconnectSaved() {
-        val addr = savedAddress() ?: return
-        connect(addr, savedName())
+        if (pairingAddr != null || (gatt != null && !ready)) return
+        val addr = savedAddress()
+        if (addr != null) return connect(addr, savedName())
+        val ad = adapter ?: return cb.onScanState(false, "手机不支持蓝牙")
+        stopScan()
+        try {
+            if (!ad.isEnabled) return cb.onScanState(false, "请开启手机蓝牙后点重连")
+            listPaired(ad)
+            cb.onScanState(false, if (found.isEmpty()) "请点「扫描 XIZAI」查找熹仔"
+                else "点击下方「系统已配对」的设备直连，无需扫描")
+        } catch (_: SecurityException) {
+            cb.onScanState(false, "请允许熹仔访问附近的设备")
+        }
     }
 
     fun disconnect(clearSaved: Boolean, notify: Boolean = true) {
@@ -312,21 +351,35 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         main.postDelayed(pollTask, 1_000L)
     }
 
-    private val scanCb = object : ScanCallback() {
-        override fun onScanResult(callbackType: Int, result: ScanResult) {
-            if (!scanning) return
+    private fun newScanCallback() = object : ScanCallback() {
+        override fun onScanResult(callbackType: Int, result: ScanResult) = accept(result)
+
+        override fun onBatchScanResults(results: MutableList<ScanResult>) {
+            results.forEach { accept(it) }
+        }
+
+        private fun accept(result: ScanResult) {
+            if (activeScan !== this) return
+            sawAny = true
             val dev = result.device
-            val name = result.scanRecord?.deviceName ?: try { dev.name } catch (_: Exception) { null } ?: "XIZAI"
-            found[dev.address] = ScannedDevice(name, dev.address, result.rssi, dev.bondState == BluetoothDevice.BOND_BONDED)
-            if (scanning) cb.onScanResult(found.values.toList())
+            val record = result.scanRecord
+            val service = record?.serviceUuids?.contains(serviceId) == true
+            try {
+                val known = found[dev.address]
+                val name = Discovery.label(service, record?.deviceName, known?.name ?: dev.name) ?: return
+                found[dev.address] = ScannedDevice(name, dev.address, result.rssi,
+                    dev.bondState == BluetoothDevice.BOND_BONDED)
+                cb.onScanResult(found.values.toList())
+                if (known?.rssi == null) cb.onScanState(true, "已发现熹仔，点下方设备名连接")
+            } catch (_: SecurityException) {
+                stopScan("请在系统设置中允许熹仔访问附近的设备")
+            }
         }
 
         override fun onScanFailed(errorCode: Int) {
-            main.post {
-                scanning = false
-                cb.onScanState(false)
-                cb.onCommandError("扫描失败 (code=$errorCode)")
-            }
+            if (activeScan !== this) return
+            stopScan(if (errorCode == 6) "扫描太频繁，请等 30 秒后重试"
+                else "系统扫描失败（错误 $errorCode），请重新打开手机蓝牙")
         }
     }
 }

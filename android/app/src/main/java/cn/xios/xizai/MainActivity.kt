@@ -56,6 +56,8 @@ class MainActivity : Activity(), XizaiLink.Listener {
     private lateinit var btnSaveSettings: Button
     private lateinit var btnResetSettings: Button
     private lateinit var btnScan: Button
+    private lateinit var scanHint: TextView
+    private var scanAfterPermission = false
     private lateinit var scanListBox: LinearLayout
     private lateinit var savedDevText: TextView
 
@@ -75,6 +77,11 @@ class MainActivity : Activity(), XizaiLink.Listener {
     override fun onDestroy() {
         super.onDestroy()
         link.release()
+    }
+
+    override fun onStop() {
+        link.stopScan("已停止扫描，请在亮屏时重试")
+        super.onStop()
     }
 
     private fun buildUi() {
@@ -239,12 +246,15 @@ class MainActivity : Activity(), XizaiLink.Listener {
         addView(cSet)
 
         val cDev = card().apply {
-            addView(sectionTitle("蓝牙设备"))
+            addView(sectionTitle("蓝牙设备 · 0.1.2"))
             savedDevText = TextView(this@MainActivity).apply { textSize = 13f; setTextColor(textSub); setPadding(0, 0, 0, dp(8)) }
             addView(savedDevText)
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
             btnScan = actionBtn("扫描 XIZAI", mintColor, bgColor) {
-                if (!hasBlePerms()) return@actionBtn requestBlePerms()
+                if (!hasBlePerms()) {
+                    scanAfterPermission = true
+                    return@actionBtn requestBlePerms()
+                }
                 if (!link.isBluetoothOn()) return@actionBtn Toast.makeText(this@MainActivity, "请先开启手机蓝牙", Toast.LENGTH_SHORT).show()
                 link.startScan()
             }
@@ -259,10 +269,11 @@ class MainActivity : Activity(), XizaiLink.Listener {
             row.addView(btnReconn, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
             row.addView(btnDisc, LinearLayout.LayoutParams(0, dp(40), 1f))
             addView(row)
-            addView(TextView(this@MainActivity).apply {
+            scanHint = TextView(this@MainActivity).apply {
                 text = "首次配对请在系统弹窗输入 C3 屏幕上的 6 位 PAIR CODE"
                 textSize = 12f; setTextColor(textSub); setPadding(0, dp(8), 0, dp(4))
-            })
+            }
+            addView(scanHint)
             scanListBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
             addView(scanListBox)
         }
@@ -324,7 +335,8 @@ class MainActivity : Activity(), XizaiLink.Listener {
         devices.forEach { d ->
             val tag = if (d.bonded) " · 已配对" else ""
             val existing = scanListBox.findViewWithTag<Button>(d.address)
-            val title = "${d.name}$tag (${d.rssi} dBm)"
+            val title = if (d.rssi == null) "${d.name} · 系统已配对"
+                else "${d.name}$tag (${d.rssi} dBm)"
             if (existing != null) {
                 existing.text = title
             } else {
@@ -339,7 +351,8 @@ class MainActivity : Activity(), XizaiLink.Listener {
         }
     }
 
-    override fun onScanState(scanning: Boolean) {
+    override fun onScanState(scanning: Boolean, message: String) {
+        scanHint.text = message
         btnScan.text = if (scanning) "扫描中..." else "扫描 XIZAI"
         btnScan.isEnabled = !scanning
     }
@@ -441,7 +454,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
     private fun refreshSavedLabel() {
         val addr = link.savedAddress()
         val name = link.savedName()
-        savedDevText.text = if (addr != null) "已记住设备：${name ?: "熹仔"} ($addr)" else "尚未绑定设备"
+        savedDevText.text = if (addr != null) "已记住设备：${name ?: "熹仔"}" else "请选择下方设备"
     }
 
     private fun hasBlePerms(): Boolean = if (Build.VERSION.SDK_INT >= 31) {
@@ -460,8 +473,15 @@ class MainActivity : Activity(), XizaiLink.Listener {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         if (requestCode == 100) {
-            if (hasBlePerms()) link.reconnectSaved()
-            else Toast.makeText(this, "需要蓝牙相关权限才能扫描和连接熹仔", Toast.LENGTH_SHORT).show()
+            val scan = scanAfterPermission
+            scanAfterPermission = false
+            when {
+                !hasBlePerms() -> scanHint.text = if (Build.VERSION.SDK_INT >= 31)
+                    "请在设置 → 应用 → 熹仔 → 权限中允许附近的设备"
+                    else "请在系统设置中允许位置权限，并打开定位开关"
+                scan -> link.startScan()
+                else -> link.reconnectSaved()
+            }
         }
     }
 

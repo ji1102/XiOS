@@ -1,6 +1,17 @@
 package cn.xios.xizai
 
 fun main(args: Array<String>) {
+    check(Discovery.label(true, null, null) == "XIZAI")
+    check(Discovery.label(false, "XIZAI-0123", null) == "XIZAI-0123")
+    check(Discovery.label(false, null, "XIZAI-4567") == "XIZAI-4567")
+    check(Discovery.pairedName("熹仔") && Discovery.pairedName("XIZAI-0123"))
+    check(!Discovery.pairedName("XIZAI-PROBE") && !Discovery.pairedName(null))
+    for (other in listOf(null, "XIZAI", "XIZAI-PROBE", "XIZAI-01234", "XIZAI-ABCD"))
+        check(Discovery.label(false, other, null) == null)
+    check(Discovery.summary(false, 0, 0) != Discovery.summary(true, 0, 0))
+    check(Discovery.summary(false, 0, 1).contains("系统已配对"))
+    check(Discovery.summary(true, 1, 0).contains("1 台"))
+    println("Discovery OK")
     val proc = ProcessBuilder(args.single()).redirectError(ProcessBuilder.Redirect.INHERIT).start()
     val input = proc.inputStream.bufferedReader()
     val out = proc.outputStream.bufferedWriter()
