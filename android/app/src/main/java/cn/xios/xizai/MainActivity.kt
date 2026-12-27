@@ -11,7 +11,7 @@ import android.os.*
 import android.text.*
 import android.view.*
 import android.widget.*
-import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.*
 
 class MainActivity : Activity(), XizaiLink.Listener {
@@ -47,7 +47,16 @@ class MainActivity : Activity(), XizaiLink.Listener {
 
     private lateinit var growthSummary: TextView
     private lateinit var growthProgress: ProgressBar
+    private lateinit var homeGoal: TextView
+    private lateinit var syncSummary: TextView
+    private lateinit var goalText: TextView
+    private lateinit var goalProgressBar: ProgressBar
+    private lateinit var goalButton: Button
+    private lateinit var weekText: TextView
     private lateinit var trendText: TextView
+    private var diary: FocusDiary? = null
+    private var goal = 4
+    private var cancelDialog: AlertDialog? = null
 
     private lateinit var etFocus: EditText
     private lateinit var etRest: EditText
@@ -70,6 +79,12 @@ class MainActivity : Activity(), XizaiLink.Listener {
         run { window.statusBarColor = bgColor; window.navigationBarColor = bgColor }
         prefs = getSharedPreferences("xizai_prefs", MODE_PRIVATE)
         link = XizaiLink(this, this)
+        goal = prefs.getInt("daily_goal", 4).coerceIn(1, 12)
+        diary = openDiary()
+        if (!prefs.getBoolean("history_separated", false)) {
+            diary?.importLegacy(prefs.all, LocalDate.now())
+            prefs.edit().putBoolean("history_separated", true).apply()
+        }
         buildUi()
         if (hasBlePerms()) link.reconnectSaved() else requestBlePerms()
     }
@@ -82,6 +97,11 @@ class MainActivity : Activity(), XizaiLink.Listener {
     override fun onStop() {
         link.stopScan("已停止扫描，请在亮屏时重试")
         super.onStop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        renderStats(LocalDate.now())
     }
 
     private fun buildUi() {
@@ -150,11 +170,19 @@ class MainActivity : Activity(), XizaiLink.Listener {
         btnPause = actionBtn("暂停", btnMuted, textMain) { sendSimple(2) }
         btnResume = actionBtn("继续", goldColor, bgColor) { sendSimple(3) }
         btnCancel = actionBtn("取消", dangerColor, bgColor) {
-            AlertDialog.Builder(this@MainActivity)
-                .setTitle("取消当前计时？")
-                .setMessage("本轮将不会计入完成光露。")
-                .setPositiveButton("确定取消") { _, _ -> sendSimple(4) }
-                .setNegativeButton("继续保持", null)
+            val original = curState ?: return@actionBtn
+            val resting = original.phase == 2
+            cancelDialog = AlertDialog.Builder(this@MainActivity)
+                .setTitle(if (resting) "提前结束休息？" else "取消本轮专注？")
+                .setMessage(if (resting) "已获得的光露会保留。" else "本轮不计入专注时间和光露。")
+                .setPositiveButton(if (resting) "结束休息" else "取消专注") { _, _ ->
+                    // 确认框打开时可能已自动进入休息，旧操作不能取消新的计时。
+                    if (curState?.rev == original.rev && curState?.phase == original.phase) {
+                        link.sendCommand(Protocol.buildSimpleCmd(4, original.rev))
+                    } else Toast.makeText(this@MainActivity, "计时状态已变化，请重新确认", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("返回", null)
+                .setOnDismissListener { cancelDialog = null }
                 .show()
         }
         btnWake = actionBtn("唤醒", mintColor, bgColor) { sendSimple(7) }
@@ -162,6 +190,16 @@ class MainActivity : Activity(), XizaiLink.Listener {
             row1.addView(it, LinearLayout.LayoutParams(0, dp(42), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
         }
         hero.addView(row1, LinearLayout.LayoutParams(-1, -2))
+        homeGoal = TextView(this@MainActivity).apply {
+            textSize = 13f; gravity = Gravity.CENTER; setTextColor(mintColor)
+            setPadding(0, dp(12), 0, 0)
+        }
+        hero.addView(homeGoal)
+        syncSummary = TextView(this@MainActivity).apply {
+            textSize = 13f; gravity = Gravity.CENTER; setTextColor(goldColor)
+            setPadding(0, dp(6), 0, 0); visibility = View.GONE
+        }
+        hero.addView(syncSummary)
         addView(hero)
 
         val inter = card().apply {
@@ -190,6 +228,27 @@ class MainActivity : Activity(), XizaiLink.Listener {
 
     private fun buildGrowthPage(): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
+        val daily = card().apply {
+            val row = LinearLayout(this@MainActivity).apply { gravity = Gravity.CENTER_VERTICAL }
+            row.addView(sectionTitle("每日专注目标"), LinearLayout.LayoutParams(0, -2, 1f))
+            goalButton = actionBtn("调整目标", btnMuted, mintColor) { chooseGoal() }
+            row.addView(goalButton, LinearLayout.LayoutParams(-2, dp(40)))
+            addView(row)
+            goalText = TextView(this@MainActivity).apply {
+                textSize = 16f; setTextColor(textMain); setPadding(0, dp(8), 0, dp(8))
+            }
+            addView(goalText)
+            goalProgressBar = ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100; progressTintList = ColorStateList.valueOf(mintColor)
+                progressBackgroundTintList = ColorStateList.valueOf(btnMuted)
+            }
+            addView(goalProgressBar, LinearLayout.LayoutParams(-1, dp(10)))
+            addView(TextView(this@MainActivity).apply {
+                text = "从手机每天首次同步起统计。跨天重连时，日期不明的轮次只显示在同步小结中。"
+                textSize = 12f; setTextColor(textSub); setPadding(0, dp(8), 0, 0)
+            })
+        }
+        addView(daily, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         val c1 = card().apply {
             addView(sectionTitle("成长光露"))
             growthSummary = TextView(this@MainActivity).apply {
@@ -207,7 +266,12 @@ class MainActivity : Activity(), XizaiLink.Listener {
         }
         addView(c1)
         val c2 = card().apply {
-            addView(sectionTitle("本机每日变化"))
+            addView(sectionTitle("近 7 天 · 含今天"))
+            weekText = TextView(this@MainActivity).apply {
+                textSize = 16f; setTextColor(textMain); setPadding(0, 0, 0, dp(10))
+            }
+            addView(weekText)
+            addView(sectionTitle("最近的专注记录"))
             trendText = TextView(this@MainActivity).apply {
                 text = "暂无本机每日变化记录（完成专注后自动统计）"; textSize = 13f; setTextColor(textSub)
             }
@@ -246,7 +310,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
         addView(cSet)
 
         val cDev = card().apply {
-            addView(sectionTitle("蓝牙设备 · 0.1.3"))
+            addView(sectionTitle("蓝牙设备 · 0.1.4"))
             savedDevText = TextView(this@MainActivity).apply { textSize = 13f; setTextColor(textSub); setPadding(0, 0, 0, dp(8)) }
             addView(savedDevText)
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
@@ -370,15 +434,24 @@ class MainActivity : Activity(), XizaiLink.Listener {
         }
         statusPill.background = pill(if (state == XizaiLink.ConnState.CONNECTED) mintColor else textSub)
         if (state != XizaiLink.ConnState.CONNECTED) {
+            cancelDialog?.dismiss()
+            syncSummary.visibility = View.GONE
             curState = null
             timerText.text = "--:--"
             phaseText.text = message
             settingsDirty = false
             settingsSynced = false
             awaitingSettings = null
+            if (link.savedAddress() == null) {
+                diary = null
+                growthSummary.text = "连接熹仔后同步光露与累计专注"
+                growthProgress.progress = 0
+            }
+            renderStats(LocalDate.now())
         }
         refreshSavedLabel()
         if (state == XizaiLink.ConnState.CONNECTED) {
+            diary = openDiary()
             scanListBox.removeAllViews()
             selectTab(0)
         } else {
@@ -388,6 +461,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
     }
 
     override fun onState(state: Protocol.XizaiState) {
+        val first = curState == null
         curState = state
         timerText.text = String.format(Locale.US, "%02d:%02d", state.remainingSec / 60, state.remainingSec % 60)
         val pName = when (state.phase) { 1 -> "专注中"; 2 -> "休息中"; else -> "待机中" }
@@ -402,7 +476,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
         val nextTxt = lv.nextTarget?.let { " / 下一级 $it" } ?: " (已满级)"
         growthSummary.text = "光露 ${state.rounds} 轮 · Lv.${lv.level} ${lv.name}$nextTxt\n累计专注 ${state.totalFocusMin} 分钟"
         growthProgress.progress = (lv.progress * 100).toInt()
-        recordDaily(state)
+        recordDaily(state, first)
 
         val aw = awaitingSettings
         if (aw != null && state.focusMin == aw[0] && state.restMin == aw[1] && state.brightness == aw[2] && state.screenOffMin == aw[3]) {
@@ -434,21 +508,68 @@ class MainActivity : Activity(), XizaiLink.Listener {
         interactBtns.forEach { it.isEnabled = idle }
     }
 
-    private fun recordDaily(s: Protocol.XizaiState) {
-        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        val baseRounds = prefs.getLong("base_rounds_$today", -1L)
-        val baseMin = prefs.getLong("base_min_$today", -1L)
-        if (baseRounds < 0 || s.rounds < baseRounds || s.totalFocusMin < baseMin) {
-            prefs.edit().putLong("base_rounds_$today", s.rounds).putLong("base_min_$today", s.totalFocusMin).apply()
-        } else {
-            val dr = s.rounds - baseRounds
-            val dm = s.totalFocusMin - baseMin
-            val entry = "$today：+$dr 轮，+$dm 分钟"
-            if ((dr > 0 || dm > 0) && entry != prefs.getString("log_$today", null))
-                prefs.edit().putString("log_$today", entry).apply()
+    private fun openDiary(): FocusDiary? {
+        val address = link.savedAddress() ?: return null
+        val file = getSharedPreferences("focus_" + address.replace(":", ""), MODE_PRIVATE)
+        return FocusDiary(file.all) { changes ->
+            val edit = file.edit()
+            for ((key, value) in changes) edit.putLong(key, value)
+            edit.apply()
         }
-        val lines = prefs.all.keys.filter { it.startsWith("log_") }.sortedDescending().take(7).mapNotNull { prefs.getString(it, null) }
-        trendText.text = if (lines.isEmpty()) "暂无本机每日变化记录（完成专注后自动统计）" else lines.joinToString("\n")
+    }
+
+    private fun chooseGoal() {
+        val choices = Array(12) { "${it + 1} 轮" }
+        AlertDialog.Builder(this).setTitle("每天想完成几轮？")
+            .setSingleChoiceItems(choices, goal - 1) { dialog, index ->
+                goal = index + 1
+                prefs.edit().putInt("daily_goal", goal).apply()
+                renderStats(LocalDate.now())
+                dialog.dismiss()
+            }
+            .setNegativeButton("返回", null).show()
+    }
+
+    private fun recordDaily(s: Protocol.XizaiState, first: Boolean) {
+        val book = diary ?: return
+        val day = LocalDate.now()
+        val totals = FocusCount(s.rounds, s.totalFocusMin)
+        if (!first && book.last?.day == day && book.last?.last == totals) return
+        val update = book.sync(day, totals, first)
+        val delta = update.catchUp
+        val note = when {
+            update.reset -> "设备累计数已回退，今天从本次同步重新统计"
+            delta != null -> "上次同步后新增 ${delta.rounds} 轮 · ${delta.minutes} 分钟"
+            else -> null
+        }
+        syncSummary.text = note
+        syncSummary.visibility = if (note == null) View.GONE else View.VISIBLE
+        renderStats(day)
+    }
+
+    private fun renderStats(day: LocalDate) {
+        val days = diary?.days.orEmpty()
+        val count = days[day] ?: FocusCount(0, 0)
+        val progress = goalProgress(count.rounds, goal)
+        val synced = diary?.last?.day == day
+        val label = when {
+            !synced -> "等待今天首次同步"
+            progress.reached -> "目标已达成"
+            else -> "还差 ${progress.left} 轮"
+        }
+        val prefix = if (curState == null && synced) "上次同步" else "今日"
+        homeGoal.text = "$prefix ${count.rounds}/$goal 轮 · $label"
+        goalButton.text = "每天 $goal 轮 · 调整"
+        goalText.text = "${count.rounds} 轮 · ${count.minutes} 分钟\n$label"
+        goalProgressBar.progress = progress.percent
+        val week = weeklyTotal(days, day)
+        weekText.text = "${week.rounds} 轮 · ${week.minutes} 分钟"
+        val lines = days.keys.filter { it <= day && days.getValue(it).rounds > 0 }
+            .sortedDescending().take(7).map {
+                val item = days.getValue(it)
+                "$it    ${item.rounds} 轮 · ${item.minutes} 分钟"
+            }
+        trendText.text = if (lines.isEmpty()) "完成专注后，这里会记录每天的变化。" else lines.joinToString("\n")
     }
 
     private fun refreshSavedLabel() {

@@ -1,6 +1,15 @@
-# 熹仔安卓测试版 0.1.3
+# 熹仔安卓测试版 0.1.4
 
-在安卓 8.0 及以上手机上登录私有仓库，打开[安装包](apk/XiZai-v0.1.3.apk)，点 **Download raw file**。也可以从电脑通过 USB 复制到手机安装。可覆盖安装之前的测试版。此版本配合主动请求加密的新版 C3 固件测试。安装 APK 不会更新固件。
+在安卓 8.0 及以上手机上登录私有仓库，打开[安装包](apk/XiZai-v0.1.4.apk)，点 **Download raw file**。也可以从电脑通过 USB 复制到手机安装。请直接覆盖安装 0.1.3，保留已记住的设备和手机本地数据。无需重刷 C3。已核对签名和权限，实机升级待验证。
+
+## 专注目标和重连小结
+
+- 「成长」中点「每天 4 轮 · 调整」，可选 1～12 轮。目标保存在本机，不改变专注时长或 C3 光露。首页显示还差几轮。
+- 「近 7 天」只累计今天和前六个自然日内能确定日期的专注。「最近的专注记录」最多列出七个有记录的日子，可能早于这个范围。
+- C3 只提供累计值。手机当天第一次同步时确定起点，之后的同日增量计入当天。重连时还会单列上次同步后新增的轮数和分钟。跨天重连时不猜测这些轮次的完成日期。累计值回退时重新确定起点。
+- 旧版没有按设备区分历史。升级时将能识别的旧记录归给当时已记住的设备，保留旧数据。若没有记住设备，旧记录不会自动分配。以后按设备分别记录。
+
+**一分钟验收**　先确认已连上熹仔，记下轮数、目标和原时长。在同一天将专注和休息各设为 1 分钟，开始后关闭手机蓝牙，保持 C3 供电。进入休息后打开蓝牙，回 App 点「重连」。应看到上次同步后新增 1 轮、1 分钟。再重连一次，数字不应继续增加。回到待机后恢复原设置。完成测试会真实增加一轮光露。
 
 ## 第一次使用
 
@@ -36,6 +45,7 @@
 ```powershell
 $j = "$env:IDF_PATH/components/json/cJSON"
 gcc -std=c11 -O2 -Ipet/main "-I$j" pet/main/pet.c pet/main/control.c pet/main/link.c "$j/cJSON.c" android/tests/peer.c -o "$env:TEMP/xizai-peer.exe"
-kotlinc android/app/src/main/java/cn/xios/xizai/Protocol.kt android/app/src/main/java/cn/xios/xizai/Discovery.kt android/tests/ProtocolTest.kt -include-runtime -d "$env:TEMP/xizai-test.jar"
+$src = "android/app/src/main/java/cn/xios/xizai"
+kotlinc "$src/Protocol.kt" "$src/Discovery.kt" "$src/FocusLog.kt" "$src/FocusDiary.kt" android/tests/FocusLogTest.kt android/tests/ProtocolTest.kt -include-runtime -d "$env:TEMP/xizai-test.jar"
 java -jar "$env:TEMP/xizai-test.jar" "$env:TEMP/xizai-peer.exe"
 ```

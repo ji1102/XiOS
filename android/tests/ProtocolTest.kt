@@ -1,6 +1,7 @@
 package cn.xios.xizai
 
 fun main(args: Array<String>) {
+    testFocusLog()
     check(Discovery.label(true, null, null) == "XIZAI")
     check(Discovery.label(false, "XIZAI-0123", null) == "XIZAI-0123")
     check(Discovery.label(false, null, "XIZAI-4567") == "XIZAI-4567")
@@ -63,12 +64,23 @@ fun main(args: Array<String>) {
         val stalePause = Protocol.buildSimpleCmd(2, s.rev)
         send(52000, Protocol.buildSimpleCmd(8, s.rev), 409)
         check(action == 0 && s.remainingSec == 58)
+        val day = java.time.LocalDate.of(2026, 12, 27)
+        fun counters() = FocusCount(s.rounds, s.totalFocusMin)
+        val before = syncFocus(null, day, counters(), true).record
+        val staleCancel = Protocol.buildSimpleCmd(4, s.rev)
         // 客户端长时间不发消息，跨过完成边界后重新读取设备状态。
         readAt(115000)
         check(s.phase == 2 && s.remainingSec == 115 && s.rounds == 4L && s.totalFocusMin == 76L)
+        val back = syncFocus(before, day, counters(), true)
+        check(back.catchUp == FocusCount(1, 1) && back.record.today == FocusCount(1, 1))
+        check(goalProgress(back.record.today.rounds, 1).reached)
+        send(115000, staleCancel, 409)
+        check(s.phase == 2 && s.remainingSec == 115)
         send(115000, stalePause, 409)
         readAt(230000)
         check(s.phase == 0 && s.remainingSec == 60 && s.rounds == 4L && s.totalFocusMin == 76L)
+        val again = syncFocus(back.record, day, counters(), true)
+        check(again.catchUp == null && again.record == back.record)
         println("Action frames, clock jump, stale command and one-time credit OK")
         check(Protocol.validateSettings(0, 2, 100, 5) != null)
         check(Protocol.parseStatus(ByteArray(19)) == null && Protocol.parseStatus(ByteArray(20)) == null)
