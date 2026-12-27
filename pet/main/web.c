@@ -84,10 +84,15 @@ static esp_err_t api(httpd_req_t *req)
     } else {
         int n = control_state(ctrl, now, buf, sizeof buf);
         if (n <= 0 || n >= sizeof buf) status = 503;
-        if (!ctrl->show_pairing && ctrl->mode != LINK_JOINING) ctrl->info_until = 0;
     }
     xSemaphoreGive(gate);
-    return status == 200 ? httpd_resp_sendstr(req, buf) : fail(req, status);
+    if (status != 200) return fail(req, status);
+    esp_err_t sent = httpd_resp_sendstr(req, buf);
+    if (sent == ESP_OK && req->method == HTTP_GET && xSemaphoreTake(gate, pdMS_TO_TICKS(500))) {
+        control_connected(ctrl, esp_timer_get_time()/1000);
+        xSemaphoreGive(gate);
+    }
+    return sent;
 }
 
 void web_start(control_t *c, SemaphoreHandle_t lock, const pairing_t *keys)

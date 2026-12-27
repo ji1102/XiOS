@@ -59,14 +59,15 @@ static int access_value(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctx
         return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     if (!xSemaphoreTake(gate, pdMS_TO_TICKS(300))) return BLE_ATT_ERR_INSUFFICIENT_RES;
     int64_t now = esp_timer_get_time()/1000;
-    int status = 200;
-    if (write) status = link_command(ctrl, now, bytes, len);
-    else {
+    if (!write) {
         link_status(ctrl, now, bytes);
-        if (!ctrl->show_pairing && ctrl->mode != LINK_JOINING) ctrl->info_until = 0;
+        int rc = os_mbuf_append(ctx->om, bytes, sizeof bytes);
+        if (!rc) control_connected(ctrl, now);
+        xSemaphoreGive(gate);
+        return rc ? BLE_ATT_ERR_INSUFFICIENT_RES : 0;
     }
+    int status = link_command(ctrl, now, bytes, len);
     xSemaphoreGive(gate);
-    if (!write) return os_mbuf_append(ctx->om, bytes, sizeof bytes) ? BLE_ATT_ERR_INSUFFICIENT_RES : 0;
     if (status == 200) return 0;
     return status == 409 ? 0x80 : status == 503 ? 0x81 : 0x82;
 }
@@ -144,10 +145,11 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         break;
     case BLE_GAP_EVENT_REPEAT_PAIRING:
         ESP_LOGI(tag, "repeat pairing requested");
-        // 只在用户主动打开设备配对信息时允许替换已失效的绑定。
+        // 收到同一对端的重复配对请求后，消耗网页端的一次授权。
         if (xSemaphoreTake(gate, pdMS_TO_TICKS(300))) {
-            bool allow = ctrl->show_pairing && ctrl->info_until > esp_timer_get_time()/1000;
+            bool allow = control_take_rebind(ctrl, esp_timer_get_time()/1000);
             xSemaphoreGive(gate);
+            if (!allow) ESP_LOGI(tag, "repeat pairing needs web approval");
             struct ble_gap_conn_desc desc;
             if (allow && !ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc) &&
                 !ble_store_util_delete_peer(&desc.peer_id_addr)) return BLE_GAP_REPEAT_PAIRING_RETRY;

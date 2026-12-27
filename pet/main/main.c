@@ -111,7 +111,7 @@ static bool button(control_t *c, int64_t ms)
         if (tap) {
             bool was_asleep = c->asleep;
             control_wake(c, ms);
-            return !was_asleep;
+            return c->connection_ready && !was_asleep;
         }
     } else if (armed) {
         if (down < 0) down = ms;
@@ -167,21 +167,20 @@ void app_main(void)
         network_step(&c, now);
         if (now >= next) {
             idle_frame_t frame = idle_tick(&idle, now, c.pet.phase == IDLE &&
-                !c.forced && now >= c.info_until && !c.asleep);
+                !c.forced && control_screen(&c, now) == SCREEN_PET);
             control_action(&c, now, &frame);
             // 使用同一帧的状态快照，SPI 传输期间网页仍可访问。
             pet_t pet = c.pet;
-            bool pairing = now < c.ble_until;
-            bool info = pairing || now < c.info_until;
-            bool asleep = c.asleep && !info;
-            if (pairing) bluetooth_screen(keys.name, c.ble_code);
-            else if (info) pairing_screen(&keys, c.mode, c.ip);
+            enum screen_mode view = control_screen(&c, now);
+            if (view == SCREEN_CODE) bluetooth_screen(keys.name, c.ble_code);
+            else if (view == SCREEN_WAIT) waiting_screen(&keys, c.mode, c.ip);
+            else if (view == SCREEN_INFO) pairing_screen(&keys, c.mode, c.ip);
             xSemaphoreGive(lock);
-            if (!asleep) {
-                if (!info) scene(&pet, now, frame);
+            if (view != SCREEN_OFF) {
+                if (view == SCREEN_PET) scene(&pet, now, frame);
                 refresh();
             }
-            light(asleep ? 0 : info ? 85 : pet.settings.brightness);
+            light(view == SCREEN_OFF ? 0 : view == SCREEN_PET ? pet.settings.brightness : 85);
             if (!next) ESP_LOGI("xizai", "First frame sent: 240x240, x_gap=%d", LCD_X_GAP);
             next = now + 125;
         } else {

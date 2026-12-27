@@ -161,8 +161,9 @@ input:focus{border-color:var(--gold)}
         <button id="apBtn" class="btn" type="button">切回热点</button>
       </div>
       <button id="forgetBtn" class="btn rose" type="button">忘记已存网络</button>
+      <button id="repairBtn" class="btn mint" type="button">授权蓝牙重新配对（60 秒）</button>
       <div class="hint">
-        只在信任的网络使用此 HTTP 页面。切换后请按设备屏幕上的地址重新连接。连不上时会自动回到设备热点。热点无互联网，请选择保持连接。如遇同网隔离，长按 BOOT 约 3 秒可回热点。
+        已配对的手机无法重新连接时，先在 App 断开设备，再点上方授权按钮，回到 App 重连。首次配对无需授权。只在可信网络使用此 HTTP 页面。热点无互联网，请选择保持连接。
       </div>
     </div>
   </div>
@@ -401,6 +402,7 @@ function render(){
   $("reconnBtn").disabled=!(isAp&&state.saved);
   $("apBtn").disabled=!isSta;
   $("forgetBtn").disabled=!(isAp&&state.saved);
+  $("repairBtn").disabled=busy||offline;
 }
 
 function startPoll(){
@@ -487,6 +489,10 @@ $("apBtn").onclick=async()=>{
 $("forgetBtn").onclick=async()=>{
   if(!confirm("确定要忘记已保存的 Wi-Fi 网络吗？"))return;
   if(await apiPost({cmd:"forget"}))toast("已提交忘记网络请求");
+};
+$("repairBtn").onclick=async()=>{
+  if(!confirm("允许下一次蓝牙重配请求替换该手机的旧绑定？授权 60 秒内有效，仅限一次。"))return;
+  if(await apiPost({cmd:"repair"}))toast("已授权，请在 60 秒内回到熹仔 App 重连");
 };
 
 if(pin){startPoll();}

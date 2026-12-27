@@ -11,8 +11,42 @@ static int send_cmd(control_t *c, int64_t ms, const char *body)
     return control_command(c, json, ms);
 }
 
+static void test_connection(void)
+{
+    control_t c = {.pet.settings = DEFAULT_SETTINGS, .mode = LINK_AP, .info_until = 45000};
+    assert(control_screen(&c, 0) == SCREEN_WAIT);
+    assert(control_screen(&c, 130000) == SCREEN_WAIT);
+    assert(!control_take_rebind(&c, 130000));
+    assert(send_cmd(&c, 130000, "\"repair\"") == 409);
+    c.ble_until = 160000;
+    assert(control_screen(&c, 130500) == SCREEN_CODE);
+    assert(control_screen(&c, 160000) == SCREEN_WAIT);
+    control_connected(&c, 160100);
+    assert(control_screen(&c, 160100) == SCREEN_PET);
+    c.asleep = true;
+    control_connected(&c, 160500);
+    assert(control_screen(&c, 160500) == SCREEN_OFF);
+    c.show_pairing = true;
+    c.info_until = 190000;
+    assert(control_screen(&c, 161000) == SCREEN_INFO);
+    assert(!control_take_rebind(&c, 161000));
+    assert(send_cmd(&c, 162000, "\"repair\"") == 200);
+    control_connected(&c, 163000);
+    assert(control_take_rebind(&c, 221999));
+    assert(!control_take_rebind(&c, 221999));
+    assert(send_cmd(&c, 222000, "\"repair\"") == 200);
+    assert(!control_take_rebind(&c, 282000));
+    assert(send_cmd(&c, 283000, "\"start\"") == 200);
+    // 暂时没有客户端轮询不影响本机计时。重连不能重置本轮截止时间。
+    assert(control_screen(&c, 300000) == SCREEN_PET);
+    control_connected(&c, 310000);
+    assert(remaining_ms(&c.pet, 310000) == FOCUS_MS - 27000);
+    assert(advance(&c.pet, 283000 + FOCUS_MS, false) && c.pet.rounds == 1);
+}
+
 int main(void)
 {
+    test_connection();
     control_t c = {.pet.settings = DEFAULT_SETTINGS, .mode = LINK_AP};
     const int64_t ms = 5000000000LL;
     const char *settings = "\"settings\",\"focus\":1,\"rest\":2,\"brightness\":25,\"sleep\":1";

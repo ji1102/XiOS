@@ -38,6 +38,30 @@ void bluetooth_screen(const char *name, const char *code)
     line(code, 76, 2, 14);
 }
 
+void waiting_screen(const pairing_t *keys, enum link_mode mode, const char *ip)
+{
+    enum { BG = 0, DIVIDER = 2, TEXT = 8, SUN = 14, GREEN = 16 };
+    memset(pixels, BG, sizeof pixels);
+    line("OPEN APP", 6, 2, GREEN);
+    line(keys->name, 23, 2, SUN);
+    memset(pixels[39]+8, DIVIDER, SIDE-16);
+    if (mode == LINK_JOINING) {
+        line("WI-FI", 54, 2, TEXT);
+        line("CONNECTING", 73, 2, GREEN);
+        return;
+    }
+    if (mode == LINK_AP) {
+        line("WI-FI PASS", 45, 1, GREEN);
+        line(keys->password, 54, 2, TEXT);
+    } else {
+        line("WI-FI OK", 49, 2, GREEN);
+    }
+    line("WEB IP", 70, 1, GREEN);
+    line(ip, 79, 2, TEXT);
+    line("WEB PIN", 95, 1, GREEN);
+    line(keys->pin, 104, 2, SUN);
+}
+
 void pairing_screen(const pairing_t *keys, enum link_mode mode, const char *ip)
 {
     enum { BG = 0, DIVIDER = 2, TEXT = 8, SUN = 14, GREEN = 16 };

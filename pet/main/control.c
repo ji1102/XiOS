@@ -11,6 +11,33 @@ void control_wake(control_t *c, int64_t ms)
     c->info_until = 0;
 }
 
+// 每次上电只需要一次已认证的状态读取。后续轮询不能一直点亮屏幕。
+void control_connected(control_t *c, int64_t ms)
+{
+    if (!c->connection_ready) {
+        c->connection_ready = true;
+        control_wake(c, ms);
+    } else if (!c->show_pairing && c->mode != LINK_JOINING) {
+        c->info_until = 0;
+    }
+}
+
+enum screen_mode control_screen(const control_t *c, int64_t ms)
+{
+    if (ms < c->ble_until) return SCREEN_CODE;
+    if (!c->connection_ready) return SCREEN_WAIT;
+    if (ms < c->info_until) return SCREEN_INFO;
+    return c->asleep ? SCREEN_OFF : SCREEN_PET;
+}
+
+// 只有通过网页 PIN 确认的授权才能换绑。使用一次后立即失效。
+bool control_take_rebind(control_t *c, int64_t ms)
+{
+    if (ms >= c->rebind_until) return false;
+    c->rebind_until = 0;
+    return true;
+}
+
 void control_action(control_t *c, int64_t ms, idle_frame_t *frame)
 {
     if (c->pet.phase != IDLE) {
@@ -72,6 +99,9 @@ static int apply(control_t *c, cJSON *obj, int64_t ms)
         if (action < IDLE_YAWN || action > IDLE_CHEEK) return 400;
         c->animation_start = ms;
         c->forced = (idle_action_t)action;
+    } else if (!strcmp(cmd, "repair")) {
+        if (!c->connection_ready) return 409;
+        c->rebind_until = ms + 60000;
     } else if (!strcmp(cmd, "hotspot")) {
         if (c->mode == LINK_AP) return 409;
         c->request = HOTSPOT;

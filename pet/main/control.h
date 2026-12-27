@@ -3,6 +3,7 @@
 #include <stddef.h>
 
 enum link_mode { LINK_AP, LINK_JOINING, LINK_STA };
+enum screen_mode { SCREEN_WAIT, SCREEN_CODE, SCREEN_INFO, SCREEN_PET, SCREEN_OFF };
 enum change { NO_CHANGE, JOIN, RECONNECT, HOTSPOT, FORGET };
 typedef struct {
     char ssid[33], password[64];
@@ -18,6 +19,8 @@ typedef struct {
     int64_t switch_at;
     int64_t info_until;
     bool show_pairing;
+    bool connection_ready;
+    int64_t rebind_until;
     int64_t activity;
     bool asleep;
     int64_t animation_start;
@@ -31,4 +34,7 @@ typedef struct {
 int control_command(control_t *c, const char *json, int64_t ms);
 int control_state(const control_t *c, int64_t ms, char *out, size_t size);
 void control_wake(control_t *c, int64_t ms);
+void control_connected(control_t *c, int64_t ms);
+enum screen_mode control_screen(const control_t *c, int64_t ms);
+bool control_take_rebind(control_t *c, int64_t ms);
 void control_action(control_t *c, int64_t ms, idle_frame_t *frame);
