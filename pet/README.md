@@ -1,5 +1,7 @@
 # 熹仔 · ESP32-C3 控制台
 
+安卓手机可优先试用[熹仔 App](../android/README.md)。蓝牙配对使用 C3 临时显示的六位码。下方网页仍可独立使用，网页和 App 共用同一个计时器。
+
 ## 第一次连接
 
 1. 给 C3 通电。屏幕顶部显示 `XIZAI-` 和四位数字。安卓手机或电脑打开 Wi-Fi，连接这个热点，密码是屏上 `WI-FI PASS` 下的 **12 位数字**。没有互联网是正常情况，选择保持连接。
@@ -25,10 +27,10 @@
 
 ## 开发复测
 
-在已启用 C3 工具链的 ESP-IDF 5.5.4 PowerShell 中，从仓库根目录执行。单独指定构建目录和新的配置文件，避免沿用旧版 2 MB 配置。此命令只编译。
+在已启用 C3 工具链的 ESP-IDF 5.5.4 PowerShell 中，从仓库根目录执行。需要完整的 NimBLE 和 C3 蓝牙控制器子模块。使用新的配置文件，避免沿用旧版仅网页配置。当前开发板为 4 MiB Flash，应用分区扩至 2 MiB，保留原 NVS 和应用起始地址。此命令只编译。
 
 ```powershell
-idf.py -C pet -B "$PWD/pet/build" -D "SDKCONFIG=$PWD/pet/sdkconfig.web" build
+idf.py -C pet -B "$PWD/pet/build/ble" -D "SDKCONFIG=$PWD/pet/sdkconfig.ble" build
 ```
 
 在带 GCC 的 PowerShell 中，使用 ESP-IDF 自带的 cJSON 运行主机测试。还可复跑[计时测试](../docs/进度.md#c3-熹仔专注计时与外形初版)和[待机动作测试](../docs/进度.md#c3-熹仔随机待机动作)。

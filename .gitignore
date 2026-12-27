@@ -12,3 +12,11 @@ pet/build/
 pet/sdkconfig*
 !pet/sdkconfig.defaults
 host/preview_native/build/
+android/.gradle/
+android/.idea/
+android/.kotlin/
+android/local.properties
+android/**/build/
+android/**/*.keystore
+android/**/*.jks
+android/**/*.p12
