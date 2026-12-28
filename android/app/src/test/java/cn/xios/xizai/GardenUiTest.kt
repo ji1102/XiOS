@@ -13,6 +13,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowAlertDialog
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.Shadows.shadowOf
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], manifest = Config.NONE, qualifiers = "w360dp-h780dp")
@@ -30,6 +32,73 @@ class GardenUiTest {
     private fun tap(a: MainActivity, label: String) {
         val control = views(a).first { (it is TextView && it.text.toString() == label) || it.contentDescription == label }
         check(control.isEnabled && control.performClick())
+    }
+
+    @Test fun livePetStopsWhenHiddenAndManualTricksAreFree() {
+        val ctrl = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = ctrl.get()
+        tap(a,"选择阳光  ·  熹仔")
+        ShadowLooper.idleMainLooper()
+        val view = views(a).filterIsInstance<GardenView>().single()
+        val art = GardenView::class.java.getDeclaredField("art").let {
+            it.isAccessible = true
+            it.get(view) as GardenArt
+        }
+        fun frames() = List(12) {
+            ShadowLooper.idleMainLooper(125,TimeUnit.MILLISECONDS)
+            art.pixels.contentHashCode()
+        }.distinct().size
+        check(frames() > 2) { "home is still" }
+        tap(a,"小动作")
+        val dialog = ShadowAlertDialog.getLatestAlertDialog()
+        check(shadowOf(dialog).items.map { it.toString() } == Protocol.ACTION_NAMES.toList())
+        shadowOf(dialog).clickOnItem(3)
+        ShadowLooper.idleMainLooper()
+        check(frames() > 3 && text(a,"相伴 0 天"))
+        tap(a,"工具")
+        ShadowLooper.idleMainLooper()
+        check(frames() == 1) { "hidden home kept drawing" }
+        tap(a,"家园")
+        check(frames() > 2) { "home did not resume" }
+        ctrl.pause()
+        check(frames() == 1) { "paused activity kept drawing" }
+        ctrl.resume()
+        check(frames() > 2)
+        tap(a,"换精灵")
+        check(frames() == 1) { "picker kept drawing" }
+        tap(a,"选择水  ·  汐汐")
+        check(frames() > 2)
+        ctrl.pause().stop().destroy()
+    }
+
+    @Test fun pocketTools() {
+        val ctrl = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = ctrl.get()
+        tap(a,"工具")
+        tap(a,"答案之书")
+        check(text(a,"本轮 1/200"))
+        tap(a,"答案之书")
+        check(text(a,"本轮 2/200"))
+        tap(a,"掷骰子")
+        shadowOf(ShadowAlertDialog.getLatestAlertDialog()).clickOnItem(5)
+        ShadowLooper.idleMainLooper()
+        check(text(a,"6 颗骰子"))
+        tap(a,"随机数字")
+        val dialog = ShadowAlertDialog.getLatestAlertDialog()
+        val fields = visible(dialog.window!!.decorView).filterIsInstance<EditText>()
+        fields[0].setText("3")
+        fields[1].setText("1")
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        check(dialog.isShowing && fields[1].error != null)
+        fields[0].setText("-2")
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        check(text(a,"-2 至 1"))
+        ctrl.pause().stop().destroy()
+        val again = Robolectric.buildActivity(MainActivity::class.java).setup()
+        tap(again.get(),"工具")
+        tap(again.get(),"答案之书")
+        check(text(again.get(),"本轮 3/200"))
+        again.pause().stop().destroy()
     }
 
     @Test fun adoptionInteractionMemoryAndRestart() {

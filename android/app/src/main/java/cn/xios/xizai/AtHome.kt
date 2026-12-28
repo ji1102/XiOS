@@ -28,7 +28,7 @@ val Stage.title get() = when (this) {
 
 enum class Visit(val route: Route, val pose: Pose, val boardOp: Int? = null) {
     PAT(Route.CLOSE, Pose.PAT, 8), HELLO(Route.COMPANY, Pose.WAVE, 9),
-    STAY(Route.COMPANY, Pose.IDLE), EXPLORE(Route.EXPLORE, Pose.FIND)
+    STAY(Route.COMPANY, Pose.STAY), EXPLORE(Route.EXPLORE, Pose.FIND)
 }
 
 /** 单写入者。只有明确的手机动作会增加成长，方屏回读与重连不走此入口。 */
@@ -55,6 +55,7 @@ class AtHome(spirit: Spirit, private val clock: Clock, store: Store) {
             restPose()
         } else {
             if (pose == Pose.SLEEP) restPose()
+            pose = Pose.IDLE
             pet.prepare()
             pet.deliver()?.let {
                 words = it
@@ -73,7 +74,7 @@ class AtHome(spirit: Spirit, private val clock: Clock, store: Store) {
             pose = if (tired) Pose.SLEEP else Pose.IDLE
         } else {
             val gained = pet.tap(event.route)
-            pose = if (tired) Pose.SLEEP else event.pose
+            pose = if (tired && event != Visit.PAT) Pose.STAY else event.pose
             words = when {
                 previous != pet.form -> "长大啦！我现在是「${pet.form}」。"
                 tired -> "听见你啦，梦里也有你。"

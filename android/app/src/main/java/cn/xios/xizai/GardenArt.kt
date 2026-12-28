@@ -6,7 +6,7 @@ import kotlin.random.Random
 
 /** 同一张像素画用于安卓画布和 JVM 预览。画面中的小草不表示设备的花朵数。 */
 class GardenArt {
-    enum class Pose { IDLE, PAT, WAVE, SLEEP, FIND }
+    enum class Pose { IDLE, PAT, WAVE, SLEEP, FIND, YAWN, STRETCH, LOOK, PEEK, CHEEK, STAY }
     val width = 160
     val height = 100
     val pixels = IntArray(width * height)
@@ -101,11 +101,44 @@ class GardenArt {
 
     fun draw(spirit: Spirit, adult: Route?, pose: Pose, step: Int = 0): IntArray {
         field.copyInto(pixels)
-        val x = 80
+        // 动作 24 帧。眼睛先转，头和手随后跟上，脚掌留在草地上。
+        val t = step % 48
+        fun pulse(start: Int, duration: Int): Double {
+            if (t !in start..start+duration) return 0.0
+            return sin(PI * (t-start)/duration)
+        }
+        val reach = pulse(0,23)
+        val beat = sin(PI*t/4)
+        val breath = sin(PI*t/12)
+        val sway = sin(PI*t/8)
+        val look = when(pose) {
+            Pose.LOOK -> -pulse(0,10) + pulse(11,11)
+            Pose.FIND -> -cos(PI*t/23)
+            Pose.PEEK -> pulse(9,11)
+            else -> 0.0
+        }
+        val lean = when (pose) {
+            Pose.LOOK -> -pulse(2,10)+pulse(13,10)
+            Pose.WAVE -> -reach * 0.55
+            Pose.PEEK -> pulse(10,12)
+            Pose.FIND -> look * reach
+            else -> 0.0
+        }
+        val x = 80 + (lean * 4).roundToInt()
         val y = 57 + when (pose) {
-            Pose.PAT -> step
-            Pose.WAVE, Pose.FIND -> -step
-            else -> 0
+            Pose.PAT -> (3 * (pulse(0,10)+pulse(11,11))).roundToInt()
+            Pose.STRETCH -> (-5*reach).roundToInt()
+            Pose.YAWN -> (-3*reach).roundToInt()
+            Pose.PEEK, Pose.STAY -> (3*reach).roundToInt()
+            Pose.SLEEP -> 2 + (breath*1.5).roundToInt()
+            Pose.CHEEK -> (beat * reach).roundToInt()
+            else -> -breath.roundToInt()
+        }
+        val blink = (t == 11 || t == 39) && pose == Pose.IDLE
+        val flutter = (sway * 2).roundToInt()
+        if (t != 0) {
+            star(43 + flutter,69 - (breath*3).roundToInt(),1,gold)
+            star(116 - flutter,77 + (sway*3).roundToInt(),1,cream)
         }
         fun dot(a: Int, b: Int, w: Int, h: Int, c: Int) = box(x+a,y+b,w,h,c)
         fun blob(a: Int, b: Int, w: Int, h: Int, c: Int) = oval(x+a,y+b,w,h,c)
@@ -145,26 +178,28 @@ class GardenArt {
         }
         when(spirit) {
             Spirit.SUN -> {
-                for(i in -1..1) star(x+i*10,y-28+abs(i)*4,if(i==0) 4 else 1,gold)
-                dot(-1,-24,3,6,gold)
+                for(i in -1..1) star(x+i*(10+flutter),y-28+abs(i)*4-flutter,if(i==0) 4 else 1,gold)
+                dot(-1,-24-flutter,3,6+flutter,gold)
             }
             Spirit.WIND -> {
-                blob(22,7,11,9,ink);blob(22,6,9,7,mint);blob(22,5,6,4,ink)
-                blob(21,6,4,2,mint); dot(19,3,4,3,mint)
+                blob(22,7+flutter,11,9,ink);blob(22,6+flutter,9,7,mint);blob(22,5+flutter,6,4,ink)
+                blob(21,6+flutter,4,2,mint); dot(19,3+flutter,4,3,mint)
                 leaf(0,-15,1,mint);leaf(5,-13,1,0x51bba3)
             }
             Spirit.WATER -> {
                 dot(16,7,13,2,shade);dot(27,3,2,6,light);blob(29,1,4,5,light)
-                blob(28,-1,1,1,cream);blob(-9,-24,3,3,light);blob(-2,-29,1,1,cream)
+                blob(28,-1,1,1,cream);blob(-9,-24+flutter,3,3,light);blob(-2,-29-flutter,1,1,cream)
             }
             Spirit.BUD -> {
-                dot(-1,-24,3,11,ink);leaf(0,-21,1,0x78de72);leaf(-1,-18,-1,0xb5ed7b)
+                dot(-1,-24,3,11,ink);leaf(flutter,-21,1,0x78de72);leaf(-1+flutter,-18,-1,0xb5ed7b)
                 if (adult == Route.CLOSE) { blob(10,-26,5,4,pink);blob(10,-26,2,2,cream) }
             }
             Spirit.CLOUD, Spirit.MOUNTAIN -> Unit
         }
         for(sign in listOf(-1,1)) {
-            blob(sign*9,17,6,4,ink); blob(sign*9,17,4,2,shade)
+            val foot = 80+sign*9
+            if (y < 56) box(foot-3,y+13,7,74-y-12,shade)
+            oval(foot,74,6,4,ink); oval(foot,74,4,2,shade)
         }
         // 先画统一轮廓，再叠下缘阴影和亮面，保留每种元素独有的剪影。
         fun body(expand: Int, lift: Int, c: Int) {
@@ -172,9 +207,13 @@ class GardenArt {
             shape(0,2,18,15)
             when(spirit) {
                 Spirit.SUN -> { shape(0,-5,14,11);shape(0,-11,8,8) }
-                Spirit.CLOUD -> { shape(0,-8,13,12);shape(-13,0,11,11);shape(13,0,11,11) }
+                Spirit.CLOUD -> { shape(0,-8,13,12);shape(-13,flutter,11,11);shape(13,-flutter,11,11) }
                 Spirit.MOUNTAIN -> { shape(-7,-8,10,14);shape(9,-5,9,12);shape(0,7,21,9) }
-                Spirit.WATER -> { shape(0,-5,14,10);shape(-18,1,12,5);shape(18,1,12,5) }
+                Spirit.WATER -> {
+                    val fin = if (pose == Pose.STRETCH) (7*reach).roundToInt() else 0
+                    val wave = if (pose == Pose.WAVE) ((7+beat*5)*reach).roundToInt() else 0
+                    shape(0,-5,14,10);shape(-18,1+flutter-fin,12,5);shape(18,1-flutter-fin-wave,12,5)
+                }
                 Spirit.WIND -> { shape(5,-8,12,9);shape(12,-12,9,4) }
                 Spirit.BUD -> shape(0,-4,16,12)
             }
@@ -186,30 +225,67 @@ class GardenArt {
             if(adult==Route.COMPANY) pine(x+1,y-14,14,0x256661)
         }
         if (spirit == Spirit.BUD) { dot(-5,9,11,5,shade);dot(-4,10,9,1,cream) }
-        if (spirit != Spirit.WATER) for(sign in listOf(-1,1)) {
-            val up = pose == Pose.WAVE && sign > 0
-            val a = sign * (if(up) 20 else 16)
-            val b = if(up) -3-step else 8
-            blob(a,b,5,5,ink);blob(a,b-1,4,4,light)
-        }
         dot(-10,-10,5,2,0xffffff);dot(-12,-8,2,2,0xffffff)
         for(sign in listOf(-1,1)) {
-            val a = sign * 7
+            val a = sign * 7 + (look*3).roundToInt()
             blob(sign*12,5,3,1,pink)
-            when(pose) {
-                Pose.SLEEP -> dot(a-2,2,5,2,ink)
-                Pose.PAT -> { dot(a-2,0,5,2,ink);dot(a-3,2,2,1,ink);dot(a+2,2,2,1,ink) }
+            when {
+                blink || pose == Pose.SLEEP ||
+                    (pose == Pose.STAY && t in 4..20) ||
+                    (pose == Pose.YAWN && t in 4..18) ||
+                    (pose == Pose.PEEK && t in 4..16 && sign < 0) -> dot(a-2,2,5,2,ink)
+                (pose == Pose.PAT || pose == Pose.CHEEK || pose == Pose.STRETCH) && t in 2..20 -> {
+                    dot(a-2,0,5,2,ink);dot(a-3,2,2,1,ink);dot(a+2,2,2,1,ink)
+                }
                 else -> { blob(a,1,2,3,ink);dot(a-1,-1,2,2,0xffffff) }
             }
         }
-        dot(-2,4,1,2,ink);dot(2,4,1,2,ink);dot(-1,5,3,2,ink)
+        val smile = (look * 2).roundToInt()
+        if (pose == Pose.YAWN && t in 2..20) {
+            val open = (pulse(2,18)*4).roundToInt()
+            blob(0,6,2+open/2,1+open,ink)
+            if (open > 2) blob(0,6+open-1,2,1,pink)
+        } else {
+            dot(smile-2,4,1,2,ink);dot(smile+2,4,1,2,ink);dot(smile-1,5,3,2,ink)
+        }
         if(adult==Route.CLOSE) heart(x,y+10,pink)
+        // 手和小鳍在眼睛前面，可以遮住脸再悄悄探头。
+        for (sign in listOf(-1,1)) {
+            var arm = 16.0
+            var hand = 8.0
+            when (pose) {
+                Pose.WAVE -> if (sign > 0) { arm += (3+beat*3)*reach; hand -= (13+flutter)*reach }
+                Pose.STRETCH -> { arm += 3*reach; hand -= 18*reach }
+                Pose.PEEK -> {
+                    val shut = if (sign > 0) min(1.0, pulse(0,13)*1.8) else min(1.0,reach*2)
+                    arm -= 9*shut; hand -= 7*shut
+                }
+                Pose.CHEEK -> { arm -= (5+beat*sign*2)*reach; hand -= (2+beat*2)*reach }
+                Pose.YAWN -> if (sign < 0) { arm -= 12*reach; hand += 2*reach }
+                Pose.STAY -> { arm -= 10*reach; hand += 2*reach }
+                Pose.PAT -> { arm -= 4*reach; hand -= 3*reach }
+                else -> Unit
+            }
+            if (spirit == Spirit.WATER && arm >= 16.0) continue
+            val a = arm.roundToInt()*sign
+            val b = hand.roundToInt()
+            if (b < 0) {
+                blob(17*sign,b/2+1,4,6,ink)
+                blob(17*sign,b/2+1,3,5,shade)
+            }
+            blob(a,b,5,5,ink);blob(a,b-1,4,4,light)
+        }
         when(pose) {
-            Pose.PAT -> heart(x+25,y-22-step,pink)
-            Pose.WAVE -> { star(x+29,y-12,2,gold);star(x+25,y-20,1,cream) }
-            Pose.FIND -> { star(x-26,y-12,4,gold);star(x-31,y-19,1,cream) }
+            Pose.PAT -> if (t in 1..21) heart(x+22+flutter,y-12-t,pink)
+            Pose.WAVE -> if (t in 1..21) { star(x+29,y-12+flutter,2,gold);star(x+25,y-20-flutter,1,cream) }
+            Pose.FIND -> {
+                val sx = 80+(look*38).roundToInt()
+                val sy = 43-(reach*28).roundToInt()
+                star(sx,sy,4,gold);star(sx-7,sy+flutter,1,cream)
+            }
+            Pose.STAY -> if (t in 5..19) heart(x+24,y-14-flutter,cream)
             Pose.SLEEP -> for (i in 0..1) {
-                val a = 20+i*9; val b = -12-i*10
+                val a = 20+i*9+flutter; val b = -12-i*10-(t%12)/2
                 dot(a,b,6,2,cream);dot(a,b+6,6,2,cream)
                 for(j in 1..4) dot(a+5-j,b+j+1,2,1,cream)
             }

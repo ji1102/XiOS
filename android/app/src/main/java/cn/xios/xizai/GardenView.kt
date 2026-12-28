@@ -4,15 +4,23 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
+import android.os.SystemClock
 import android.view.View
 import cn.xios.xizai.companion.*
 
-class GardenView(context: Context) : View(context) {
+class GardenView(context: Context, private val live: Boolean = false) : View(context) {
     private val art = GardenArt()
     private val bitmap = Bitmap.createBitmap(art.width, art.height, Bitmap.Config.ARGB_8888)
     private val paint = Paint().apply { isFilterBitmap = false }
     private val dest = Rect()
-    private var animation: ValueAnimator? = null
+    private val motion = GardenMotion()
+    private var spirit = Spirit.SUN
+    private var adult: Route? = null
+    private var asleep = false
+    private var visible = false
+    private var elapsed = 0L
+    private var resumedAt = 0L
+    private val update = Runnable { tick() }
 
     init {
         background = GradientDrawable().apply {
@@ -27,27 +35,56 @@ class GardenView(context: Context) : View(context) {
         setMeasuredDimension(width, resolveSize(width * art.height / art.width, heightMeasureSpec))
     }
 
-    fun show(spirit: Spirit, adult: Route?, pose: GardenArt.Pose) {
-        animation?.cancel()
-        fun render(step: Int) {
-            bitmap.setPixels(art.draw(spirit, adult, pose, step), 0, art.width, 0, 0, art.width, art.height)
-            invalidate()
-        }
-        render(0)
-        if (pose == GardenArt.Pose.IDLE || pose == GardenArt.Pose.SLEEP ||
-            !ValueAnimator.areAnimatorsEnabled()) return
-        animation = ValueAnimator.ofInt(0, 3, 0).apply {
-            duration = 480L
-            var previous = 0
-            addUpdateListener {
-                val step = it.animatedValue as Int
-                if (previous != step) { render(step); previous = step }
-            }
-            start()
-        }
+    private fun now() = elapsed + if (visible) SystemClock.uptimeMillis() - resumedAt else 0L
+
+    fun show(spirit: Spirit, adult: Route?, pose: GardenArt.Pose, asleep: Boolean = false) {
+        this.spirit = spirit
+        this.adult = adult
+        this.asleep = asleep
+        play(pose)
     }
+
+    fun play(pose: GardenArt.Pose) {
+        removeCallbacks(update)
+        motion.start(now(),pose,asleep)
+        if (live && visible && ValueAnimator.areAnimatorsEnabled()) tick()
+        else paintFrame(pose, if (live) 11 else 0)
+    }
+
+    private fun paintFrame(pose: GardenArt.Pose, step: Int) {
+        bitmap.setPixels(art.draw(spirit,adult,pose,step),0,art.width,0,0,art.width,art.height)
+        invalidate()
+    }
+
+    private fun tick() {
+        if (!visible) return
+        val frame = motion.sample(now())
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            paintFrame(frame.pose,11)
+            return
+        }
+        paintFrame(frame.pose,frame.step)
+        postDelayed(update,GardenMotion.FRAME_MS - now() % GardenMotion.FRAME_MS)
+    }
+
+    // 由宿主显式通知前台、标签和选宠状态。仅靠父布局的可见性回调会错过首次选宠。
+    fun setPlaying(isVisible: Boolean) {
+        if (!live || visible == isVisible) return
+        if (isVisible) {
+            resumedAt = SystemClock.uptimeMillis()
+            visible = true
+            tick()
+        } else pause()
+    }
+
+    private fun pause() {
+        elapsed = now()
+        visible = false
+        removeCallbacks(update)
+    }
+
     override fun onDetachedFromWindow() {
-        animation?.cancel()
+        pause()
         super.onDetachedFromWindow()
     }
     override fun onDraw(canvas: Canvas) {

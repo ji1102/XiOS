@@ -82,9 +82,13 @@ fun main(args: Array<String>) {
         val i = spirit.ordinal
         for (route in Route.values().toList() + null) {
             for (pose in GardenArt.Pose.values()) {
-                val pixels = art.draw(spirit, route, pose, 2)
-                check(pixels.all { it ushr 24 == 255 })
-                check(fingerprints.add(pixels.contentHashCode()))
+                val frames = (0 until 24).map { step ->
+                    val pixels = art.draw(spirit,route,pose,step)
+                    check(pixels.all { it ushr 24 == 255 })
+                    pixels.contentHashCode()
+                }
+                check(frames.distinct().size >= 8) { "$spirit $route $pose is static" }
+                check(fingerprints.add(frames.hashCode())) { "$spirit $route $pose repeats" }
             }
         }
         sheet.setRGB(i%3*160,i/3*100,160,100,art.draw(spirit,null,GardenArt.Pose.IDLE),0,160)
@@ -94,5 +98,5 @@ fun main(args: Array<String>) {
         scaled.createGraphics().apply { drawImage(sheet,0,0,960,400,null); dispose() }
         ImageIO.write(scaled, "png", File(args.single()))
     }
-    println("PASS ${fingerprints.size} frames")
+    println("PASS ${fingerprints.size} different 24-frame sequences")
 }

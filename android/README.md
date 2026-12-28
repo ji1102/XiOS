@@ -1,15 +1,21 @@
-# 熹仔安卓测试版 0.2.0
+# 熹仔安卓测试版 0.2.1
 
-[下载 APK](apk/XiZai-v0.2.0.apk) · [精灵预览](../docs/精灵花园.png) · [核心规则](../docs/宠物核心系统.md)
+[下载 APK](apk/XiZai-v0.2.1.apk) · [精灵预览](../docs/精灵花园.png) · [核心规则](../docs/宠物核心系统.md)
 
-安卓 8 及以上。登录私有仓库后点 **Download raw file**，也可以从电脑复制到手机。与仓库 0.1.4 包名及签名一致，版本号升至 6。请保留旧版，直接覆盖安装。无需烧录或清空配对。实际升级待验证。
+安卓 8 及以上。登录私有仓库后点 **Download raw file**，也可以从电脑复制到手机。与仓库 0.2.0、0.1.4 包名及签名一致，版本号升至 7。请保留旧版，直接覆盖安装。无需烧录或清空配对。实际升级待验证。
 
 ## 不接方屏也能玩
 
 1. 「家园」选一只精灵。点图或「摸摸头」增加亲密，「打招呼」和「陪一会」增加陪伴，「去探索」增加探索。精灵累了、睡了或收到「晚点聊」时可以拒绝探索。
 2. 「和我聊聊」输入最多 80 个字符。使用本地短句，未接大模型。只有勾选记住或直接在「手记」里写入才会保存。可以查看、改写和忘掉。手机仅在家园前台尝试主动问候，默认每天最多 3 次，间隔至少 2 小时，21 点到次日 8 点静默。点「晚点聊」暂停一小时，可提前恢复。每只精灵可单独关闭主动问候。
 3. 「手记」显示相伴天数、三条路线和进化方向。每条路线每天最多记 3 次。每天首次有效相处算一天，错过不扣分。满 15 天且领先至少 2 分时自动定形，接近时可选择。切换精灵会读回各自的存档。像素稿用爱心、光环和翼饰区别三种成年路线。
-4. 「工具」里可离线掷硬币、翻答案之书。结果仅在手机显示。方屏专注计时、目标和统计也在这里，和手机养成无关。
+4. 「家园 → 小动作」可以点播打哈欠、伸懒腰、张望、偷看和揉脸。清醒时会自行轮换五种动作，睡觉时呼吸。待机方屏只跟随手动点播。换宠、离开家园或切到后台时停帧。关闭系统动画时显示静态姿势。动作播放不给成长加分。
+
+## 口袋工具
+
+- 「答案之书」共 200 页，随缘决的 185 条回答去重后为 184 条，另保留旧版 8 条并新增 8 条。点按钮或结果翻下一页。每轮翻完才重新洗牌，相邻两轮也不会立即重复。手机保留翻页进度，换宠或重启不重置。
+- 「掷硬币」显示正反面。「掷骰子」可选 1～6 颗，逐颗显示点数并计算总和。「随机数字」提供 1～10、1～100、1～1000 三个快捷范围，可手动输入含负数的整数区间，包含两端。点结果可以按原设置再来一次。
+- 上述工具完全离线，结果只显示在手机上。方屏专注计时、目标和统计仍在工具页，与手机养成无关。
 
 ## 专注目标和重连小结
 
@@ -66,6 +72,8 @@ java -jar "$env:TEMP/xizai-test.jar" "$env:TEMP/xizai-peer.exe"
 $src = "android/app/src/main/java/cn/xios/xizai"
 kotlinc "$src/companion" "$src/GardenArt.kt" "$src/AtHome.kt" android/tests/PocketTest.kt -include-runtime -d "$env:TEMP/xizai-pocket.jar"
 java -jar "$env:TEMP/xizai-pocket.jar" "$env:TEMP/xizai-garden.png"
+kotlinc "$src/companion" "$src/GardenArt.kt" "$src/GardenMotion.kt" "$src/Protocol.kt" "$src/BookPages.kt" "$src/PocketGames.kt" android/tests/MotionToolsTest.kt -include-runtime -d "$env:TEMP/xizai-motion.jar"
+java -jar "$env:TEMP/xizai-motion.jar"
 ```
 
-[界面测试](app/src/test/java/cn/xios/xizai/GardenUiTest.kt) 使用 JUnit 4 和 Robolectric 4.16.1 模拟 Android 15。可在 Android Studio 运行，或在 android 目录执行 `gradle :app:testDebugUnitTest`。本次用本地 Kotlin 编译器与 JUnitCore 直接运行，三个测试均通过。板端状态通过界面回调注入，蓝牙配对记录使用合成数据。实际配对和真机渲染需单独确认。
+[界面测试](app/src/test/java/cn/xios/xizai/GardenUiTest.kt) 使用 JUnit 4 和 Robolectric 4.16.1 模拟 Android 15。可在 Android Studio 运行，或在 android 目录执行 `gradle :app:testDebugUnitTest`。本次用本地 Kotlin 编译器与 JUnitCore 直接运行，五个测试均通过。板端状态通过界面回调注入，蓝牙配对记录使用合成数据。实际配对和真机渲染需单独确认。

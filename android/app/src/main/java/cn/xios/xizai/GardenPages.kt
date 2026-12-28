@@ -12,20 +12,25 @@ import cn.xios.xizai.companion.*
 import java.time.Clock
 
 /** 手机主页、独立存档与手记。蓝牙只接收可选的演出指令。 */
-internal class GardenPages(private val ui: MainActivity, private val mirror: (Int) -> Unit) {
+internal class GardenPages(
+    private val ui: MainActivity,
+    private val mirrorTrick: (Int) -> Unit,
+    private val mirror: (Int) -> Unit
+) {
     private val prefs = ui.getSharedPreferences("companions", Context.MODE_PRIVATE)
     private val store = PocketStore({ prefs.getString(it, null) }, { id, data ->
         prefs.edit().putString(id, data).apply()
     })
     private var session: AtHome? = null
     private var choosing = false
+    private var active = false
     private var nextCheck = 0L
     private val home = stack()
     private val selection = stack()
     val book = stack()
     val page = stack()
     private val board = label("", 13, ui.mintColor).apply { visibility = View.GONE }
-    private val scene = GardenView(ui)
+    private val scene = GardenView(ui, live = true)
     private val name = label("", 23, ui.textMain, true)
     private val stage = label("", 13, ui.textSub)
     private val speech = label("", 16, ui.textMain).apply {
@@ -72,7 +77,16 @@ internal class GardenPages(private val ui: MainActivity, private val mirror: (In
             cell(button("去探索") { visit(Visit.EXPLORE) },8,46)
             cell(pause,8,46)
         },8)
-        home.line(ui.actionBtn("和我聊聊",ui.cardColor,ui.mintColor) { input(null) },10,48)
+        home.line(row().apply {
+            cell(ui.actionBtn("和我聊聊",ui.cardColor,ui.mintColor) { input(null) },h=48)
+            cell(button("小动作") {
+                AlertDialog.Builder(ui).setTitle("想看哪个动作？")
+                    .setItems(Protocol.ACTION_NAMES) { _, index ->
+                        scene.play(GardenMotion.tricks[index])
+                        mirrorTrick(index + 1)
+                    }.show()
+            },8,48)
+        },10)
         page.line(selection)
         page.line(home)
         val selected = Spirit.values().firstOrNull { it.name == prefs.getString("selected",null) }
@@ -86,6 +100,7 @@ internal class GardenPages(private val ui: MainActivity, private val mirror: (In
 
     private fun picker() {
         choosing = true
+        scene.setPlaying(false)
         home.visibility = View.GONE
         selection.visibility = View.VISIBLE
         if (selection.childCount != 0) return
@@ -121,7 +136,14 @@ internal class GardenPages(private val ui: MainActivity, private val mirror: (In
         selection.visibility = View.GONE
         home.visibility = View.VISIBLE
         onVisible()
+        scene.setPlaying(active)
         return true
+    }
+
+    fun setActive(value: Boolean) {
+        active = value
+        scene.setPlaying(active && !choosing)
+        if (value) onVisible()
     }
 
     fun onVisible() {
@@ -148,7 +170,7 @@ internal class GardenPages(private val ui: MainActivity, private val mirror: (In
         speech.text = current.words
         pause.text = if (pet.paused) "继续聊" else "晚点聊"
         scene.contentDescription = "${pet.form}的花园，点一下摸摸头"
-        scene.show(pet.spirit,g.adult,current.pose)
+        scene.show(pet.spirit,g.adult,current.pose,pet.resting)
     }
 
     fun showBook() {

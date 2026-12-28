@@ -39,6 +39,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
     private lateinit var scroll: ScrollView
     private lateinit var deviceGarden: TextView
     private var selectedTab = 0
+    private var foreground = false
     private val homeTick = object : Runnable {
         override fun run() {
             if (selectedTab == 0 && hasWindowFocus()) garden.onVisible()
@@ -109,12 +110,15 @@ class MainActivity : Activity(), XizaiLink.Listener {
 
     override fun onResume() {
         super.onResume()
+        foreground = true
         renderStats(LocalDate.now())
-        if (selectedTab == 0) garden.onVisible()
+        garden.setActive(selectedTab == 0)
         scroll.postDelayed(homeTick, 60_000)
     }
 
     override fun onPause() {
+        foreground = false
+        garden.setActive(false)
         scroll.removeCallbacks(homeTick)
         super.onPause()
     }
@@ -144,7 +148,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
         header.addView(statusPill)
         root.addView(header)
 
-        garden = GardenPages(this) { op ->
+        garden = GardenPages(this, ::sendTrick) { op ->
             if (connState == XizaiLink.ConnState.CONNECTED && curState?.phase == 0) sendSimple(op)
         }
         scroll = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false }
@@ -171,22 +175,9 @@ class MainActivity : Activity(), XizaiLink.Listener {
     private fun buildToolsPage(): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         addView(sectionTitle("口袋工具"))
-        val quick = LinearLayout(this@MainActivity)
-        val result = TextView(this@MainActivity).apply {
-            text = "默想一个问题，翻开答案之书。"
-            textSize = 15f; setTextColor(textMain); gravity = Gravity.CENTER
-            setPadding(0,dp(12),0,dp(18))
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }
-        val answers = listOf("先迈出最小的一步。", "给自己一晚时间。", "相信你最初的好奇。", "试试另一条小路。", "问问那个了解你的人。", "今天适合开始。", "把这件事写下来。", "先去散个步吧。")
-        quick.addView(actionBtn("答案之书",btnMuted,goldColor) {
-            result.text = answers.filter { it != result.text.toString() }.random()
-        }, LinearLayout.LayoutParams(0,dp(48),1f))
-        quick.addView(actionBtn("掷硬币",btnMuted,mintColor) {
-            result.text = if (kotlin.random.Random.nextBoolean()) "硬币落地，正面朝上。" else "硬币落地，反面朝上。"
-        }, LinearLayout.LayoutParams(0,dp(48),1f).apply { leftMargin=dp(8) })
-        addView(quick)
-        addView(result)
+        addView(PocketTools(this@MainActivity).panel,LinearLayout.LayoutParams(-1,-2).apply {
+            bottomMargin = dp(18)
+        })
         addView(sectionTitle("方屏番茄钟"))
         val hero = card().apply { gravity = Gravity.CENTER_HORIZONTAL }
         phaseText = TextView(this@MainActivity).apply {
@@ -307,7 +298,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
         addView(cSet)
 
         val cDev = card().apply {
-            addView(sectionTitle("蓝牙方屏  ·  0.2.0"))
+            addView(sectionTitle("蓝牙方屏  ·  0.2.1"))
             savedDevText = TextView(this@MainActivity).apply { textSize = 13f; setTextColor(textSub); setPadding(0, 0, 0, dp(8)) }
             addView(savedDevText)
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
@@ -348,10 +339,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
             addView(deviceGarden)
             val row = LinearLayout(this@MainActivity)
             Protocol.ACTION_NAMES.forEachIndexed { idx, title ->
-                val b = actionBtn(title,btnMuted,textMain) {
-                    val rev = curState?.rev ?: return@actionBtn
-                    link.sendCommand(Protocol.buildActionCmd(idx + 1, rev))
-                }
+                val b = actionBtn(title,btnMuted,textMain) { sendTrick(idx+1) }
                 b.textSize = 12f
                 interactBtns += b
                 row.addView(b,LinearLayout.LayoutParams(0,dp(48),1f).apply { if(idx>0) leftMargin=dp(3) })
@@ -399,7 +387,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
 
     private fun selectTab(idx: Int) {
         selectedTab = idx
-        if (idx == 0) garden.onVisible()
+        garden.setActive(foreground && idx == 0)
         if (idx == 1) garden.showBook()
         if (idx == 2) renderStats(LocalDate.now())
         if (idx != 3 && scroll.isAttachedToWindow) {
@@ -414,6 +402,12 @@ class MainActivity : Activity(), XizaiLink.Listener {
             b.background = pill(if (i == idx) goldColor else bgColor)
             b.setTextColor(if (i == idx) bgColor else textSub)
         }
+    }
+
+    private fun sendTrick(action: Int) {
+        val s = curState ?: return
+        if (connState == XizaiLink.ConnState.CONNECTED && s.phase == 0)
+            link.sendCommand(Protocol.buildActionCmd(action,s.rev))
     }
 
     private fun sendSimple(op: Int) {
