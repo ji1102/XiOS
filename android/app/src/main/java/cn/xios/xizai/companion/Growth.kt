@@ -21,7 +21,7 @@ enum class Spirit(
 enum class Stage { NEWBORN, CHILD, LEANING, CHOOSING, ADULT }
 
 class Growth : Serializable {
-    private val seen = mutableSetOf<String>()
+    internal val seen = mutableSetOf<String>()
     private val daily = mutableMapOf<PairKey, Int>()
     private data class PairKey(val date: LocalDate, val route: Route) : Serializable
     private val dates = mutableSetOf<LocalDate>()
@@ -37,12 +37,31 @@ class Growth : Serializable {
         else -> Stage.NEWBORN
     }
     fun score(route: Route) = totals[route] ?: 0
+    internal fun history() = dates.associateWith { day -> Route.values().map { daily[PairKey(day, it)] ?: 0 } }
+    internal fun restoreDay(day: LocalDate, counts: List<Int>) {
+        require(counts.size == Route.values().size && counts.all { it in 0..3 } && counts.sum() > 0)
+        require(dates.add(day))
+        Route.values().forEach { route ->
+            val n = counts[route.ordinal]
+            daily[PairKey(day, route)] = n
+            totals[route] = score(route) + n
+        }
+    }
+    internal fun restoreAdult(route: Route?) {
+        require(route == null || days >= 15)
+        adult = route
+    }
     val leaders get() = Route.values().filter { score(it) >= (totals.values.maxOrNull() ?: 0) - 1 }
 
     internal fun record(date: LocalDate, id: String, route: Route): Boolean {
         require(id.isNotBlank())
         // 超限事件也必须消费 ID，否则跨日重放会得到新奖励。
         if (!seen.add(id)) return false
+        return recordTap(date, route)
+    }
+
+    // 仅用于 UI 点击。没有跨端重放的事件 ID，每天只存三项计数。
+    internal fun recordTap(date: LocalDate, route: Route): Boolean {
         val key = PairKey(date, route)
         val count = daily[key] ?: 0
         if (count >= 3) return false

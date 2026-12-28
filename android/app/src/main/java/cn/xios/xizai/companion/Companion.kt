@@ -69,6 +69,17 @@ class Pet(
     }
 
     fun choose(route: Route) = growth.choose(route)
+    fun tap(route: Route): Boolean {
+        recover()
+        if (!growth.recordTap(LocalDate.now(clock), route)) return false
+        s.feeling = feeling.respond(route)
+        return true
+    }
+    val resting get() = asleep(clock.instant()) || feeling.energy < 20
+    val wantsSpace get() = clock.instant() < s.busyUntil || feeling.energy < 35 || feeling.safety < 30
+    fun notes() = s.memories.values.filter { it.kind == Kind.PROFILE }.reversed()
+    fun revertLater() { s.busyUntil = Instant.MIN }
+    val paused get() = clock.instant() < s.busyUntil
 
     fun act(): Action {
         recover()

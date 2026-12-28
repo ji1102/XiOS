@@ -7,6 +7,7 @@ int main(void)
     control_t c = {.pet = {.settings = DEFAULT_SETTINGS, .rev = 0xfedcba98,
                           .rounds = 3, .minutes = 75}};
     int rc = 200;
+    control_connected(&c, 0);
     long long ms = 0;
     for (;;) {
         uint8_t state[20], cmd[9];
@@ -16,7 +17,11 @@ int main(void)
         printf("%d ", rc);
         for (unsigned i = 0; i < sizeof state; ++i) printf("%02x", (unsigned)state[i]);
         // 动作和帧号仅供本机测试断言，不改变 20 字节的蓝牙状态包。
-        printf(" %d %d\n", (int)frame.action, frame.step);
+        uint8_t garden[XIZAI_GARDEN_SIZE];
+        link_garden(&c, garden);
+        printf(" %d %d ", (int)frame.action, frame.step);
+        for (unsigned i = 0; i < sizeof garden; ++i) printf("%02x", (unsigned)garden[i]);
+        putchar('\n');
         fflush(stdout);
         unsigned n;
         if (scanf("%lld %u", &ms, &n) != 2) return 0;

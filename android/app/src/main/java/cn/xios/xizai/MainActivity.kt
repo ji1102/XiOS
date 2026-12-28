@@ -15,15 +15,15 @@ import java.time.LocalDate
 import java.util.*
 
 class MainActivity : Activity(), XizaiLink.Listener {
-    private val bgColor = 0xFF0D1123.toInt()
-    private val cardColor = 0xFF171D36.toInt()
+    internal val bgColor = 0xFF11152C.toInt()
+    internal val cardColor = 0xFF1D2442.toInt()
     private val fieldColor = 0xFF10152B.toInt()
-    private val btnMuted = 0xFF232B4D.toInt()
-    private val textMain = 0xFFF6F2E9.toInt()
-    private val textSub = 0xFF9BA4C4.toInt()
-    private val goldColor = 0xFFF5B971.toInt()
-    private val mintColor = 0xFF5EEAD4.toInt()
-    private val dangerColor = 0xFFF87171.toInt()
+    internal val btnMuted = 0xFF232B4D.toInt()
+    internal val textMain = 0xFFF6F2E9.toInt()
+    internal val textSub = 0xFFB5BEDC.toInt()
+    internal val goldColor = 0xFFFFC77D.toInt()
+    internal val mintColor = 0xFF91E7CE.toInt()
+    internal val dangerColor = 0xFFF87171.toInt()
 
     private lateinit var link: XizaiLink
     private lateinit var prefs: SharedPreferences
@@ -35,7 +35,16 @@ class MainActivity : Activity(), XizaiLink.Listener {
     private var awaitingSettings: IntArray? = null
 
     private lateinit var statusPill: TextView
-    private lateinit var mascot: XizaiMascotView
+    private lateinit var garden: GardenPages
+    private lateinit var scroll: ScrollView
+    private lateinit var deviceGarden: TextView
+    private var selectedTab = 0
+    private val homeTick = object : Runnable {
+        override fun run() {
+            if (selectedTab == 0 && hasWindowFocus()) garden.onVisible()
+            scroll.postDelayed(this, 60_000)
+        }
+    }
     private lateinit var timerText: TextView
     private lateinit var phaseText: TextView
     private lateinit var btnStart: Button
@@ -45,8 +54,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
     private lateinit var btnWake: Button
     private val interactBtns = mutableListOf<Button>()
 
-    private lateinit var growthSummary: TextView
-    private lateinit var growthProgress: ProgressBar
+    private lateinit var totalFocus: TextView
     private lateinit var homeGoal: TextView
     private lateinit var syncSummary: TextView
     private lateinit var goalText: TextView
@@ -86,7 +94,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
             prefs.edit().putBoolean("history_separated", true).apply()
         }
         buildUi()
-        if (hasBlePerms()) link.reconnectSaved() else requestBlePerms()
+        if (hasBlePerms() && link.savedAddress() != null) link.reconnectSaved()
     }
 
     override fun onDestroy() {
@@ -102,6 +110,13 @@ class MainActivity : Activity(), XizaiLink.Listener {
     override fun onResume() {
         super.onResume()
         renderStats(LocalDate.now())
+        if (selectedTab == 0) garden.onVisible()
+        scroll.postDelayed(homeTick, 60_000)
+    }
+
+    override fun onPause() {
+        scroll.removeCallbacks(homeTick)
+        super.onPause()
     }
 
     private fun buildUi() {
@@ -110,7 +125,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
             @Suppress("DEPRECATION")
             val top = if (Build.VERSION.SDK_INT >= 30) insets.getInsets(WindowInsets.Type.systemBars()).top else insets.systemWindowInsetTop
             @Suppress("DEPRECATION")
-            val bot = if (Build.VERSION.SDK_INT >= 30) insets.getInsets(WindowInsets.Type.systemBars()).bottom else insets.systemWindowInsetBottom
+            val bot = if (Build.VERSION.SDK_INT >= 30) insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime()).bottom else insets.systemWindowInsetBottom
             v.setPadding(dp(18), top + dp(10), dp(18), bot + dp(10))
             insets
         }
@@ -119,48 +134,68 @@ class MainActivity : Activity(), XizaiLink.Listener {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(12))
         }
         header.addView(TextView(this).apply {
-            text = "熹仔 · XIZAI"; textSize = 20f; typeface = Typeface.DEFAULT_BOLD; setTextColor(textMain)
+            text = "熹仔  ✦"; textSize = 20f; typeface = Typeface.DEFAULT_BOLD; setTextColor(textMain)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         statusPill = TextView(this).apply {
-            text = "未连接"; textSize = 12f; setTextColor(bgColor)
-            setPadding(dp(10), dp(4), dp(10), dp(4)); background = pill(textSub)
+            text = "连接方屏  ›"; textSize = 13f; setTextColor(mintColor)
+            setOnClickListener { selectTab(3) }
+            setPadding(dp(14), dp(10), dp(14), dp(10)); background = pill(btnMuted)
         }
         header.addView(statusPill)
         root.addView(header)
 
-        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(10)) }
-        listOf("专注", "成长", "设备与设置").forEachIndexed { i, title ->
-            val b = actionBtn(title, cardColor, textMain) { selectTab(i) }
-            tabBtns += b
-            tabs.addView(b, LinearLayout.LayoutParams(0, dp(38), 1f).apply { if (i > 0) leftMargin = dp(8) })
+        garden = GardenPages(this) { op ->
+            if (connState == XizaiLink.ConnState.CONNECTED && curState?.phase == 0) sendSimple(op)
         }
-        root.addView(tabs)
-
-        val scroll = ScrollView(this).apply { isFillViewport = true }
+        scroll = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false }
         val container = FrameLayout(this)
-        pages += buildHomePage()
-        pages += buildGrowthPage()
+        pages += garden.page
+        pages += garden.book
+        pages += buildToolsPage()
         pages += buildDeviceSettingsPage()
         pages.forEach { container.addView(it) }
         scroll.addView(container)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val tabs = LinearLayout(this).apply { setPadding(0, dp(8), 0, 0) }
+        listOf("家园", "手记", "工具", "设备").forEachIndexed { i, title ->
+            val b = actionBtn(title, cardColor, textMain) { selectTab(i) }
+            tabBtns += b
+            tabs.addView(b, LinearLayout.LayoutParams(0, dp(48), 1f).apply { if (i > 0) leftMargin = dp(5) })
+        }
+        root.addView(tabs)
         setContentView(root)
-        selectTab(if (link.savedAddress() == null) 2 else 0)
+        selectTab(0)
         refreshControls()
     }
 
-    private fun buildHomePage(): View = LinearLayout(this).apply {
+    private fun buildToolsPage(): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
+        addView(sectionTitle("口袋工具"))
+        val quick = LinearLayout(this@MainActivity)
+        val result = TextView(this@MainActivity).apply {
+            text = "默想一个问题，翻开答案之书。"
+            textSize = 15f; setTextColor(textMain); gravity = Gravity.CENTER
+            setPadding(0,dp(12),0,dp(18))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        val answers = listOf("先迈出最小的一步。", "给自己一晚时间。", "相信你最初的好奇。", "试试另一条小路。", "问问那个了解你的人。", "今天适合开始。", "把这件事写下来。", "先去散个步吧。")
+        quick.addView(actionBtn("答案之书",btnMuted,goldColor) {
+            result.text = answers.filter { it != result.text.toString() }.random()
+        }, LinearLayout.LayoutParams(0,dp(48),1f))
+        quick.addView(actionBtn("掷硬币",btnMuted,mintColor) {
+            result.text = if (kotlin.random.Random.nextBoolean()) "硬币落地，正面朝上。" else "硬币落地，反面朝上。"
+        }, LinearLayout.LayoutParams(0,dp(48),1f).apply { leftMargin=dp(8) })
+        addView(quick)
+        addView(result)
+        addView(sectionTitle("方屏番茄钟"))
         val hero = card().apply { gravity = Gravity.CENTER_HORIZONTAL }
-        mascot = XizaiMascotView(this@MainActivity)
-        hero.addView(mascot, LinearLayout.LayoutParams(dp(136), dp(136)))
         phaseText = TextView(this@MainActivity).apply {
-            text = if (link.savedAddress() != null) "正在尝试重连熹仔..." else "请先在「设备与设置」扫描绑定"
+            text = if (link.savedAddress() != null && hasBlePerms()) "正在尝试重连熹仔..." else "在「设备」连接方屏后可用"
             textSize = 14f; setTextColor(textSub); gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0)
         }
         hero.addView(phaseText)
         timerText = TextView(this@MainActivity).apply {
-            text = "00:00"; textSize = 46f; typeface = Typeface.MONOSPACE; setTextColor(textMain)
+            text = "--:--"; textSize = 46f; typeface = Typeface.MONOSPACE; setTextColor(textMain)
             gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(8))
         }
         hero.addView(timerText)
@@ -174,7 +209,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
             val resting = original.phase == 2
             cancelDialog = AlertDialog.Builder(this@MainActivity)
                 .setTitle(if (resting) "提前结束休息？" else "取消本轮专注？")
-                .setMessage(if (resting) "已获得的光露会保留。" else "本轮不计入专注时间和光露。")
+                .setMessage(if (resting) "已完成的专注记录会保留。" else "本轮不计入专注时间。")
                 .setPositiveButton(if (resting) "结束休息" else "取消专注") { _, _ ->
                     // 确认框打开时可能已自动进入休息，旧操作不能取消新的计时。
                     if (curState?.rev == original.rev && curState?.phase == original.phase) {
@@ -202,32 +237,6 @@ class MainActivity : Activity(), XizaiLink.Listener {
         hero.addView(syncSummary)
         addView(hero)
 
-        val inter = card().apply {
-            addView(sectionTitle("待机互动"))
-            val r1 = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
-            val pat = actionBtn("摸摸头", goldColor, bgColor) { sendSimple(8) }
-            val greet = actionBtn("打招呼", mintColor, bgColor) { sendSimple(9) }
-            interactBtns += pat; interactBtns += greet
-            r1.addView(pat, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(6) })
-            r1.addView(greet, LinearLayout.LayoutParams(0, dp(40), 1f))
-            addView(r1)
-
-            val r2 = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
-            Protocol.ACTION_NAMES.forEachIndexed { idx, name ->
-                val b = actionBtn(name, btnMuted, textMain) {
-                    val rev = curState?.rev ?: return@actionBtn
-                    link.sendCommand(Protocol.buildActionCmd(idx + 1, rev))
-                }
-                interactBtns += b
-                r2.addView(b, LinearLayout.LayoutParams(0, dp(38), 1f).apply { if (idx > 0) leftMargin = dp(4) })
-            }
-            addView(r2)
-        }
-        addView(inter, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
-    }
-
-    private fun buildGrowthPage(): View = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
         val daily = card().apply {
             val row = LinearLayout(this@MainActivity).apply { gravity = Gravity.CENTER_VERTICAL }
             row.addView(sectionTitle("每日专注目标"), LinearLayout.LayoutParams(0, -2, 1f))
@@ -248,23 +257,11 @@ class MainActivity : Activity(), XizaiLink.Listener {
                 textSize = 12f; setTextColor(textSub); setPadding(0, dp(8), 0, 0)
             })
         }
-        addView(daily, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
-        val c1 = card().apply {
-            addView(sectionTitle("成长光露"))
-            growthSummary = TextView(this@MainActivity).apply {
-                text = "连接熹仔后同步光露与累计专注"; textSize = 15f; setTextColor(textMain); setPadding(0, dp(4), 0, dp(10))
-            }
-            addView(growthSummary)
-            growthProgress = ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
-                max = 100; progressTintList = ColorStateList.valueOf(goldColor)
-                progressBackgroundTintList = ColorStateList.valueOf(btnMuted)
-            }
-            addView(growthProgress, LinearLayout.LayoutParams(-1, dp(10)))
-            addView(TextView(this@MainActivity).apply {
-                text = "级别门槛：0 · 1 · 4 · 12 · 30 轮"; textSize = 12f; setTextColor(textSub); setPadding(0, dp(8), 0, 0)
-            })
+        addView(daily, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        totalFocus = TextView(this@MainActivity).apply {
+            text = "连接方屏查看累计专注"; textSize = 14f; setTextColor(textSub)
         }
-        addView(c1)
+        daily.addView(totalFocus)
         val c2 = card().apply {
             addView(sectionTitle("近 7 天 · 含今天"))
             weekText = TextView(this@MainActivity).apply {
@@ -310,7 +307,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
         addView(cSet)
 
         val cDev = card().apply {
-            addView(sectionTitle("蓝牙设备 · 0.1.4"))
+            addView(sectionTitle("蓝牙方屏  ·  0.2.0"))
             savedDevText = TextView(this@MainActivity).apply { textSize = 13f; setTextColor(textSub); setPadding(0, 0, 0, dp(8)) }
             addView(savedDevText)
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
@@ -342,6 +339,26 @@ class MainActivity : Activity(), XizaiLink.Listener {
             addView(scanListBox)
         }
         addView(cDev, 0, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        val display = card().apply {
+            addView(sectionTitle("方屏花园"))
+            deviceGarden = TextView(this@MainActivity).apply {
+                text = "连接后读取方屏存档，手机成长单独保存。"
+                textSize = 14f; setTextColor(textSub);setPadding(0,0,0,dp(10))
+            }
+            addView(deviceGarden)
+            val row = LinearLayout(this@MainActivity)
+            Protocol.ACTION_NAMES.forEachIndexed { idx, title ->
+                val b = actionBtn(title,btnMuted,textMain) {
+                    val rev = curState?.rev ?: return@actionBtn
+                    link.sendCommand(Protocol.buildActionCmd(idx + 1, rev))
+                }
+                b.textSize = 12f
+                interactBtns += b
+                row.addView(b,LinearLayout.LayoutParams(0,dp(48),1f).apply { if(idx>0) leftMargin=dp(3) })
+            }
+            addView(row)
+        }
+        addView(display,1,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(12) })
         refreshSavedLabel()
     }
 
@@ -381,10 +398,21 @@ class MainActivity : Activity(), XizaiLink.Listener {
     }
 
     private fun selectTab(idx: Int) {
+        selectedTab = idx
+        if (idx == 0) garden.onVisible()
+        if (idx == 1) garden.showBook()
+        if (idx == 2) renderStats(LocalDate.now())
+        if (idx != 3 && scroll.isAttachedToWindow) {
+            currentFocus?.clearFocus()
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                ?.hideSoftInputFromWindow(scroll.windowToken,0)
+        }
+        scroll.scrollTo(0,0)
         pages.forEachIndexed { i, v -> v.visibility = if (i == idx) View.VISIBLE else View.GONE }
         tabBtns.forEachIndexed { i, b ->
-            b.background = pill(if (i == idx) goldColor else cardColor)
-            b.setTextColor(if (i == idx) bgColor else textMain)
+            b.isSelected = i == idx
+            b.background = pill(if (i == idx) goldColor else bgColor)
+            b.setTextColor(if (i == idx) bgColor else textSub)
         }
     }
 
@@ -427,12 +455,13 @@ class MainActivity : Activity(), XizaiLink.Listener {
         btnScan.isEnabled = !connecting
         for (i in 0 until scanListBox.childCount) scanListBox.getChildAt(i).isEnabled = !connecting
         statusPill.text = when (state) {
-            XizaiLink.ConnState.CONNECTED -> "已连接"
+            XizaiLink.ConnState.CONNECTED -> "方屏已连接  ›"
             XizaiLink.ConnState.CONNECTING -> "连接中"
             XizaiLink.ConnState.PAIRING -> "配对中"
-            XizaiLink.ConnState.DISCONNECTED -> "未连接"
+            XizaiLink.ConnState.DISCONNECTED -> "连接方屏  ›"
         }
-        statusPill.background = pill(if (state == XizaiLink.ConnState.CONNECTED) mintColor else textSub)
+        statusPill.setTextColor(if (state == XizaiLink.ConnState.CONNECTED) bgColor else mintColor)
+        statusPill.background = pill(if (state == XizaiLink.ConnState.CONNECTED) mintColor else btnMuted)
         if (state != XizaiLink.ConnState.CONNECTED) {
             cancelDialog?.dismiss()
             syncSummary.visibility = View.GONE
@@ -442,18 +471,16 @@ class MainActivity : Activity(), XizaiLink.Listener {
             settingsDirty = false
             settingsSynced = false
             awaitingSettings = null
-            if (link.savedAddress() == null) {
-                diary = null
-                growthSummary.text = "连接熹仔后同步光露与累计专注"
-                growthProgress.progress = 0
-            }
+            if (link.savedAddress() == null) diary = null
+            totalFocus.text = "连接方屏查看累计专注"
+            deviceGarden.text = "连接后读取方屏存档，手机成长单独保存。"
+            garden.boardStatus(null)
             renderStats(LocalDate.now())
         }
         refreshSavedLabel()
         if (state == XizaiLink.ConnState.CONNECTED) {
             diary = openDiary()
             scanListBox.removeAllViews()
-            selectTab(0)
         } else {
             savedDevText.append("\n$message")
         }
@@ -470,12 +497,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
             if (state.paused) append(" · 已暂停")
             if (state.screenOff) append(" · 已息屏")
         }
-        mascot.updateState(state.phase, state.paused, state.screenOff)
-
-        val lv = Protocol.levelOf(state.rounds)
-        val nextTxt = lv.nextTarget?.let { " / 下一级 $it" } ?: " (已满级)"
-        growthSummary.text = "光露 ${state.rounds} 轮 · Lv.${lv.level} ${lv.name}$nextTxt\n累计专注 ${state.totalFocusMin} 分钟"
-        growthProgress.progress = (lv.progress * 100).toInt()
+        totalFocus.text = "方屏累计 ${state.rounds} 轮 · ${state.totalFocusMin} 分钟"
         recordDaily(state, first)
 
         val aw = awaitingSettings
@@ -486,6 +508,17 @@ class MainActivity : Activity(), XizaiLink.Listener {
             fillSettings(state)
         }
         refreshControls()
+    }
+
+    override fun onGarden(supported: Boolean, garden: Protocol.Garden?) {
+        val msg = when {
+            !supported -> "当前固件未支持花园，仍可使用方屏互动和计时。"
+            garden == null -> "方屏花园同步中…"
+            else -> "方屏 · ${garden.cue.label}   亲密度 ${garden.affinity}   花朵 ${garden.flowers}/5"
+        }
+        this.garden.boardStatus(msg)
+        deviceGarden.text = msg + if (garden != null)
+            "\n外形 ${garden.stage}/5 · 有效摸头 ${garden.pats} 次 · 招呼 ${garden.waves} 次" else ""
     }
 
     override fun onCommandError(msg: String) {
@@ -606,7 +639,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
         }
     }
 
-    private fun card() = LinearLayout(this).apply {
+    internal fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(14))
         background = GradientDrawable().apply { setColor(cardColor); cornerRadius = dp(16).toFloat() }
     }
@@ -617,40 +650,16 @@ class MainActivity : Activity(), XizaiLink.Listener {
         text = t; textSize = 14f; typeface = Typeface.DEFAULT_BOLD; setTextColor(goldColor); setPadding(0, 0, 0, dp(6))
     }
 
-    private fun actionBtn(label: String, bg: Int, fg: Int, onClick: () -> Unit) = Button(this).apply {
-        text = label; textSize = 12f; isAllCaps = false; stateListAnimator = null
-        setTextColor(fg); background = pill(bg); setPadding(dp(6), 0, dp(6), 0)
+    internal fun actionBtn(label: String, bg: Int, fg: Int, onClick: () -> Unit) = Button(this).apply {
+        text = label; textSize = 14f; isAllCaps = false; stateListAnimator = null
+        minimumWidth = 0; minWidth = 0; maxLines = 1
+        setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled),intArrayOf()),
+            intArrayOf((fg and 0xffffff) or (110 shl 24),fg)))
+        background = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x338888aa),pill(bg),null)
+        setPadding(dp(5), 0, dp(5), 0)
         setOnClickListener { onClick() }
     }
 
-    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
-
-    private class XizaiMascotView(ctx: Context) : View(ctx) {
-        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        private var phase = 0
-        private var paused = false
-        private var screenOff = false
-
-        fun updateState(ph: Int, pa: Boolean, off: Boolean) {
-            phase = ph; paused = pa; screenOff = off; invalidate()
-        }
-
-        override fun onDraw(c: Canvas) {
-            val u = width / 16f
-            fun px(x: Int, y: Int, w: Int, h: Int, col: Int) {
-                p.color = col; c.drawRect(x * u, y * u, (x + w) * u, (y + h) * u, p)
-            }
-            val body = if (screenOff) 0xFF9BA4C4.toInt() else 0xFFF6F2E9.toInt()
-            val sprout = if (phase == 1) 0xFF5EEAD4.toInt() else 0xFFF5B971.toInt()
-            px(7, 1, 2, 2, sprout)
-            px(6, 3, 4, 2, body); px(4, 5, 8, 2, body); px(3, 7, 10, 5, body); px(4, 12, 8, 1, body)
-            px(5, 13, 2, 2, 0xFFE6DEC8.toInt()); px(9, 13, 2, 2, 0xFFE6DEC8.toInt())
-            val eyeH = if (screenOff || paused) 1 else 2
-            px(5, 8, 2, eyeH, 0xFF151828.toInt()); px(9, 8, 2, eyeH, 0xFF151828.toInt())
-            if (!screenOff) {
-                px(5, 8, 1, 1, 0xFFFFFFFF.toInt()); px(9, 8, 1, 1, 0xFFFFFFFF.toInt())
-                px(4, 10, 1, 1, 0xFFF7A8B8.toInt()); px(11, 10, 1, 1, 0xFFF7A8B8.toInt())
-            }
-        }
-    }
+    internal fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 }

@@ -14,6 +14,7 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         fun onScanState(scanning: Boolean, message: String)
         fun onConnState(state: ConnState, message: String)
         fun onState(state: Protocol.XizaiState)
+        fun onGarden(supported: Boolean, garden: Protocol.Garden?)
         fun onCommandError(msg: String)
     }
 
@@ -22,8 +23,8 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
 
     private val main = Handler(Looper.getMainLooper())
     private val prefs = ctx.getSharedPreferences("xizai_prefs", Context.MODE_PRIVATE)
-    private val btMgr = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-    private val adapter: BluetoothAdapter? get() = btMgr.adapter
+    private val btMgr = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+    private val adapter: BluetoothAdapter? get() = btMgr?.adapter
     private val found = LinkedHashMap<String, ScannedDevice>()
 
     private var scanner: BluetoothLeScanner? = null
@@ -33,6 +34,8 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
     private var gatt: BluetoothGatt? = null
     private var statusChar: BluetoothGattCharacteristic? = null
     private var cmdChar: BluetoothGattCharacteristic? = null
+    private var gardenChar: BluetoothGattCharacteristic? = null
+    private var revision: Long? = null
     private var connGen = 0
     private var busy = false
     private var ready = false
@@ -167,6 +170,8 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         pendingCmd = null
         statusChar = null
         cmdChar = null
+        gardenChar = null
+        revision = null
         try { gatt?.disconnect(); gatt?.close() } catch (_: Exception) {}
         gatt = null
         if (clearSaved) prefs.edit().remove("last_addr").remove("last_name").apply()
@@ -265,6 +270,7 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
                     val svc = g.getService(UUID.fromString(Protocol.SERVICE_UUID))
                     statusChar = svc?.getCharacteristic(UUID.fromString(Protocol.CHAR_STATUS_UUID))
                     cmdChar = svc?.getCharacteristic(UUID.fromString(Protocol.CHAR_CMD_UUID))
+                    gardenChar = svc?.getCharacteristic(UUID.fromString(Protocol.CHAR_GARDEN_UUID))
                     if (status == BluetoothGatt.GATT_SUCCESS && statusChar != null && cmdChar != null) {
                         main.removeCallbacks(opTimeoutTask)
                         // 已在配对就等完成事件，否则只读受保护状态，不并发显式发起第二次配对。
@@ -279,10 +285,10 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
 
             @Suppress("DEPRECATION")
             override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) =
-                handleRead(gen, status, c.value)
+                handleRead(gen, c.uuid, status, c.value?.clone())
 
             override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray, status: Int) =
-                handleRead(gen, status, value)
+                handleRead(gen, c.uuid, status, value)
 
             override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
                 main.post {
@@ -300,11 +306,20 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         if (gatt == null) fail("蓝牙连接未启动，请重试")
     }
 
-    private fun handleRead(gen: Int, status: Int, value: ByteArray?) {
+    private fun handleRead(gen: Int, uuid: UUID, status: Int, value: ByteArray?) {
         main.post {
             if (gen != connGen) return@post
+            if (uuid != statusChar?.uuid && uuid != gardenChar?.uuid) return@post
             main.removeCallbacks(opTimeoutTask)
             busy = false
+            if (uuid == gardenChar?.uuid) {
+                val rev = revision ?: return@post
+                val data = if (status == BluetoothGatt.GATT_SUCCESS && value != null)
+                    Protocol.parseGarden(value, rev) else null
+                cb.onGarden(true, data)
+                dispatchPending(rev)
+                return@post
+            }
             val state = if (status == BluetoothGatt.GATT_SUCCESS && value != null) Protocol.parseStatus(value) else null
             if (!ready && (status == BluetoothGatt.GATT_INSUFFICIENT_AUTHENTICATION ||
                     status == BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION) &&
@@ -325,14 +340,25 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
                 cb.onConnState(ConnState.CONNECTED, "已连接 $name")
                 schedulePoll()
             }
+            val changed = revision != state.rev
+            revision = state.rev
             cb.onState(state)
-            val next = pendingCmd
-            pendingCmd = null
-            if (next != null) {
-                if (Protocol.matchesRevision(next, state.rev)) writeCmd(next)
-                else cb.onCommandError("设备状态已更新，请重新操作")
+            val garden = gardenChar
+            if (garden == null || changed) cb.onGarden(garden != null, null)
+            // 操作优先。即便版本不变，也要轮询邀请与消退。
+            dispatchPending(state.rev)
+            if (!busy && garden != null) {
+                busy = gatt?.readCharacteristic(garden) == true
+                if (busy) main.postDelayed(opTimeoutTask, 5_000L) else cb.onGarden(true, null)
             }
         }
+    }
+
+    private fun dispatchPending(rev: Long) {
+        val next = pendingCmd ?: return
+        pendingCmd = null
+        if (Protocol.matchesRevision(next, rev)) writeCmd(next)
+        else cb.onCommandError("设备状态已更新，请重新操作")
     }
 
     @Suppress("DEPRECATION")

@@ -18,13 +18,18 @@ fun main(args: Array<String>) {
     val out = proc.outputStream.bufferedWriter()
     var action = 0
     var frame = 0
+    var raw = byteArrayOf()
+    lateinit var garden: Protocol.Garden
     fun receive(expected: Int): Protocol.XizaiState {
-        val (code, hex, actionId, step) = input.readLine().split(' ')
+        val (code, hex, actionId, step, extra) = input.readLine().split(' ')
         action = actionId.toInt()
         frame = step.toInt()
         check(code.toInt() == expected)
         val data = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-        return checkNotNull(Protocol.parseStatus(data))
+        val state = checkNotNull(Protocol.parseStatus(data))
+        raw = extra.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        garden = checkNotNull(Protocol.parseGarden(raw, state.rev))
+        return state
     }
     try {
         var s = receive(200)
@@ -84,7 +89,20 @@ fun main(args: Array<String>) {
         println("Action frames, clock jump, stale command and one-time credit OK")
         check(Protocol.validateSettings(0, 2, 100, 5) != null)
         check(Protocol.parseStatus(ByteArray(19)) == null && Protocol.parseStatus(ByteArray(20)) == null)
-        check(listOf(0L, 1L, 4L, 12L, 30L).map { Protocol.levelOf(it).level } == (1..5).toList())
+        check(garden.affinity == 0L && garden.flowers == 0 && s.rounds == 4L)
+        val unchanged = s.rev
+        readAt(260000)
+        check(s.rev == unchanged && garden.cue == Protocol.Cue.ASK_PAT)
+        send(261000, Protocol.buildSimpleCmd(8, s.rev))
+        check(garden.cue == Protocol.Cue.GOT_PAT && garden.pats == 1 && garden.affinity == 1L && garden.flowers == 1)
+        send(262000, Protocol.buildSimpleCmd(9, s.rev))
+        check(garden.cue == Protocol.Cue.GOT_WAVE && garden.waves == 0 && garden.affinity == 1L)
+        check(Protocol.parseGarden(raw, s.rev + 1) == null)
+        check(Protocol.parseGarden(raw.copyOf(15), s.rev) == null)
+        for ((i, v) in listOf(0 to 2, 1 to 5, 2 to 0, 2 to 6, 3 to 6)) {
+            check(Protocol.parseGarden(raw.clone().apply { this[i] = v.toByte() }, s.rev) == null)
+        }
+        println("C garden + optional 16-byte frame validation OK")
         println("Kotlin <-> C BLE v1 OK")
     } finally {
         out.close()
