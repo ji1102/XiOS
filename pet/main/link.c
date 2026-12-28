@@ -1,6 +1,7 @@
 #include "link.h"
 #include <inttypes.h>
 #include <stdio.h>
+#include <string.h>
 
 static void put32(uint8_t *p, uint32_t v)
 {
@@ -39,6 +40,67 @@ void link_garden(const control_t *c, uint8_t out[XIZAI_GARDEN_SIZE])
     out[13] = p->bond.pats >> 8;
     out[14] = p->bond.waves;
     out[15] = p->bond.waves >> 8;
+}
+
+static bool valid_list(const uint8_t *values, int count, int limit)
+{
+    for (int i = 0; i < count; i++) {
+        if (values[i] >= limit) return false;
+        for (int j = 0; j < i; j++) if (values[i] == values[j]) return false;
+    }
+    return true;
+}
+
+static bool valid_result(uint8_t kind, const uint8_t *p)
+{
+    int used = 1;
+    switch (kind) {
+        case TOOL_CLEAR: used = 0; break;
+        case TOOL_COIN: if (p[0] > 1) return false; break;
+        case TOOL_NUMBER: used = 4; break;
+        case TOOL_DICE:
+        case TOOL_HEX:
+            if (!p[0] || p[0] > 6) return false;
+            used += p[0];
+            for (int i = 1; i < used; ++i) {
+                if (kind == TOOL_DICE ? p[i] < 1 || p[i] > 6 : p[i] > 3) return false;
+            }
+            break;
+        case TOOL_BOOK: if (p[0] >= 200) return false; break;
+        case TOOL_LOT: if (p[0] >= 60) return false; break;
+        case TOOL_CUP: if (p[0] > 3) return false; break;
+        case TOOL_DAY: {
+            int good = p[0] >> 4, skip = p[0] & 15;
+            if (good < 4 || good > 5 || skip < 3 || skip > 4) return false;
+            if (!valid_list(p+1, good, 44) || !valid_list(p+1+good, skip, 40)) return false;
+            used += good + skip;
+            break;
+        }
+        default: return false;
+    }
+    for (int i = used; i < TOOL_DATA_SIZE; ++i) if (p[i]) return false;
+    return true;
+}
+
+int link_tool(control_t *c, int64_t now, const uint8_t *in, size_t n)
+{
+    if (n != XIZAI_TOOL_SIZE || in[0] != 1 || !valid_result(in[5],in+6)) return 400;
+    uint32_t rev = 0;
+    for (int i = 0; i < 4; i++) rev |= (uint32_t)in[1+i] << (8*i);
+    if (c->pet.rev != rev || c->pet.phase != IDLE) return 409;
+    enum screen_mode screen = control_screen(c,now);
+    if (c->request != NO_CHANGE || c->mode == LINK_JOINING ||
+        (screen != SCREEN_PET && screen != SCREEN_OFF)) return 503;
+    if (in[5] == TOOL_CLEAR) {
+        c->tool.kind = TOOL_CLEAR;
+        return 200;
+    }
+    // 临时展示不改变计时版本、养成进度、保存标志或配对信息。
+    control_wake(c,now);
+    c->tool.start = now;
+    c->tool.kind = in[5];
+    memcpy(c->tool.data,in+6,TOOL_DATA_SIZE);
+    return 200;
 }
 
 // 两种入口共用相同的校验与计时逻辑。蓝牙不传输路由器或网页凭据。

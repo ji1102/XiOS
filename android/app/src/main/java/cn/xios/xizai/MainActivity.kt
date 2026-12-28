@@ -35,6 +35,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
     private var awaitingSettings: IntArray? = null
 
     private lateinit var statusPill: TextView
+    private lateinit var toolStatus: TextView
     private lateinit var garden: GardenPages
     private lateinit var scroll: ScrollView
     private lateinit var deviceGarden: TextView
@@ -175,6 +176,11 @@ class MainActivity : Activity(), XizaiLink.Listener {
     private fun buildToolsPage(): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         addView(sectionTitle("口袋工具"))
+        toolStatus = TextView(this@MainActivity).apply {
+            textSize = 13f
+            setPadding(0,0,0,dp(10))
+        }
+        addView(toolStatus)
         addView(PocketTools(this@MainActivity).panel,LinearLayout.LayoutParams(-1,-2).apply {
             bottomMargin = dp(18)
         })
@@ -298,7 +304,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
         addView(cSet)
 
         val cDev = card().apply {
-            addView(sectionTitle("蓝牙方屏  ·  0.2.2"))
+            addView(sectionTitle("蓝牙方屏  ·  0.2.3"))
             savedDevText = TextView(this@MainActivity).apply { textSize = 13f; setTextColor(textSub); setPadding(0, 0, 0, dp(8)) }
             addView(savedDevText)
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
@@ -515,6 +521,15 @@ class MainActivity : Activity(), XizaiLink.Listener {
             "\n外形 ${garden.stage}/5 · 有效摸头 ${garden.pats} 次 · 招呼 ${garden.waves} 次" else ""
     }
 
+    internal fun showTool(result: ToolResult) {
+        val state = curState ?: return
+        if (state.phase == 0 && link.supportsTools) link.sendTool(result, state.rev)
+    }
+
+    override fun onToolError() {
+        Toast.makeText(this, "这次未能在方屏显示，结果已留在手机上", Toast.LENGTH_SHORT).show()
+    }
+
     override fun onCommandError(msg: String) {
         awaitingSettings = null
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
@@ -524,6 +539,13 @@ class MainActivity : Activity(), XizaiLink.Listener {
         val ok = connState == XizaiLink.ConnState.CONNECTED && curState != null
         val s = curState
         val idle = ok && s?.phase == 0
+        toolStatus.text = when {
+            !ok -> "手机可离线使用 · 连接新版方屏可同步显示"
+            !link.supportsTools -> "当前固件未支持工具显示 · 仅在手机查看"
+            !idle -> "方屏正在计时 · 结果仅在手机显示"
+            else -> "方屏同步已开启 · 轻按板上按键可收起"
+        }
+        toolStatus.setTextColor(if (idle && link.supportsTools) mintColor else textSub)
         btnStart.visibility = if (!ok || s?.phase == 0) View.VISIBLE else View.GONE
         btnPause.visibility = if (ok && s!!.phase != 0 && !s.paused) View.VISIBLE else View.GONE
         btnResume.visibility = if (ok && s!!.phase != 0 && s.paused) View.VISIBLE else View.GONE

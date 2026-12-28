@@ -1,6 +1,8 @@
 package cn.xios.xizai
 
 import android.app.AlertDialog
+import android.bluetooth.*
+import java.util.UUID
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
@@ -11,6 +13,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowBluetoothGatt
 import org.robolectric.shadows.ShadowAlertDialog
 import org.robolectric.shadows.ShadowLooper
 import org.robolectric.Shadows.shadowOf
@@ -241,7 +246,10 @@ class GardenUiTest {
         check(text(a,"亲密度 6") && text(a,"花朵 1/5") && text(a,"想被摸摸头"))
         a.onGarden(true,null)
         check(!text(a,"花朵 1/5"))
+        tap(a,"工具")
+        check(text(a,"当前固件未支持工具显示"))
         a.onConnState(XizaiLink.ConnState.DISCONNECTED,"")
+        check(text(a,"手机可离线使用"))
         check(!text(a,"花园同步"))
         tap(a,"工具")
         check(text(a,"每日专注目标") && text(a,"开始专注"))
@@ -249,6 +257,64 @@ class GardenUiTest {
         check(text(a,"硬币落地"))
         tap(a,"设备")
         check(text(a,"扫描 XIZAI") && !text(a,"每日专注目标"))
+        ctrl.pause().stop().destroy()
+    }
+
+    // Robolectric 4.16.1 提供读回调模拟，需要把 Android 的读取入口接进来。
+    @Implements(BluetoothGatt::class)
+    class ReadingGatt : ShadowBluetoothGatt() {
+        @Implementation
+        protected fun readCharacteristic(c: BluetoothGattCharacteristic) = readIncomingCharacteristic(c)
+    }
+
+    @Suppress("DEPRECATION")
+    @Config(shadows = [ReadingGatt::class])
+    @Test fun connectedToolsWriteOnlyTheShownOutcome() {
+        val ctrl = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = ctrl.get()
+        tap(a,"选择阳光  ·  熹仔")
+        tap(a,"工具")
+        val adapter = BluetoothAdapter.getDefaultAdapter()
+        shadowOf(adapter).setEnabled(true)
+        val address = "02:00:00:00:00:03"
+        val link = MainActivity::class.java.getDeclaredField("link").let {
+            it.isAccessible = true
+            it.get(a) as XizaiLink
+        }
+        link.connect(address,"XIZAI-0003")
+        val gatt = XizaiLink::class.java.getDeclaredField("gatt").let {
+            it.isAccessible = true
+            it.get(link) as BluetoothGatt
+        }
+        val service = BluetoothGattService(UUID.fromString(Protocol.SERVICE_UUID),0)
+        fun characteristic(id: String, property: Int) =
+            BluetoothGattCharacteristic(UUID.fromString(id),property,0).also { service.addCharacteristic(it) }
+        val state = characteristic(Protocol.CHAR_STATUS_UUID,BluetoothGattCharacteristic.PROPERTY_READ)
+        val bytes = byteArrayOf(1,0,0,0,7,0,0,0,0,0,0,0,0,0,0,0,25,5,80,0)
+        state.value = bytes
+        characteristic(Protocol.CHAR_CMD_UUID,BluetoothGattCharacteristic.PROPERTY_WRITE)
+        val display = characteristic(Protocol.CHAR_TOOL_UUID,BluetoothGattCharacteristic.PROPERTY_WRITE)
+        val radio = shadowOf(gatt)
+        radio.addDiscoverableService(service)
+        radio.notifyConnection(address)
+        ShadowLooper.idleMainLooper()
+        check(text(a,"方屏同步已开启"))
+        tap(a,"掷硬币")
+        val expected = ToolResult.coin(text(a,"正面朝上")).encode(7)
+        check(display.value.contentEquals(expected))
+        // 模拟第一次写回调还在主线程排队时连续翻两页。
+        tap(a,"答案之书")
+        tap(a,"答案之书")
+        ShadowLooper.idleMainLooper()
+        val page = pagesOfAnswers.indices.single { text(a,pagesOfAnswers[it]) && text(a,"第 ${it+1} 页") }
+        val latest = ToolResult.page(page).encode(7)
+        check(display.value.contentEquals(latest))
+        radio.gattCallback.onCharacteristicRead(gatt,state,bytes.clone().apply { this[1] = 1 },0)
+        ShadowLooper.idleMainLooper()
+        check(text(a,"方屏正在计时"))
+        tap(a,"答案之书")
+        ShadowLooper.idleMainLooper()
+        check(radio.latestWrittenBytes.contentEquals(latest))
         ctrl.pause().stop().destroy()
     }
 

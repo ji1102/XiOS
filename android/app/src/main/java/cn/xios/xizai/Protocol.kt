@@ -5,6 +5,7 @@ object Protocol {
     const val CHAR_STATUS_UUID = "24a10003-4ada-4cee-a57a-e6be5d01c311"
     const val CHAR_CMD_UUID = "24a10004-4ada-4cee-a57a-e6be5d01c311"
     const val CHAR_GARDEN_UUID = "24a10005-4ada-4cee-a57a-e6be5d01c311"
+    const val CHAR_TOOL_UUID = "24a10006-4ada-4cee-a57a-e6be5d01c311"
 
     val ACTION_NAMES = arrayOf("打哈欠", "伸懒腰", "张望", "偷看", "揉脸")
 

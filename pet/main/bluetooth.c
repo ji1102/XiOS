@@ -20,7 +20,8 @@ void ble_store_config_init(void);
 #define XI_UUID(n) BLE_UUID128_INIT(0x11,0xc3,0x01,0x5d,0xbe,0xe6,0x7a,0xa5, \
                                     0xee,0x4c,0xda,0x4a,n,0x00,0xa1,0x24)
 static const ble_uuid128_t service = XI_UUID(1), version = XI_UUID(2),
-                           state = XI_UUID(3), command = XI_UUID(4), garden = XI_UUID(5);
+                           state = XI_UUID(3), command = XI_UUID(4), garden = XI_UUID(5),
+                           tool = XI_UUID(6);
 static control_t *ctrl;
 static SemaphoreHandle_t gate;
 static uint8_t addr_type;
@@ -54,7 +55,8 @@ static int access_value(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctx
     uint8_t bytes[XIZAI_FRAME_SIZE];
     uint16_t len = 0;
     bool write = ctx->op == BLE_GATT_ACCESS_OP_WRITE_CHR;
-    if (write && (OS_MBUF_PKTLEN(ctx->om) > 9 ||
+    bool is_tool = ctx->chr->uuid == &tool.u;
+    if (write && (OS_MBUF_PKTLEN(ctx->om) > (is_tool ? XIZAI_TOOL_SIZE : 9) ||
                   ble_hs_mbuf_to_flat(ctx->om, bytes, sizeof bytes, &len)))
         return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     if (!xSemaphoreTake(gate, pdMS_TO_TICKS(300))) return BLE_ATT_ERR_INSUFFICIENT_RES;
@@ -68,7 +70,7 @@ static int access_value(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctx
         xSemaphoreGive(gate);
         return rc ? BLE_ATT_ERR_INSUFFICIENT_RES : 0;
     }
-    int status = link_command(ctrl, now, bytes, len);
+    int status = is_tool ? link_tool(ctrl, now, bytes, len) : link_command(ctrl, now, bytes, len);
     xSemaphoreGive(gate);
     if (status == 200) return 0;
     return status == 409 ? 0x80 : status == 503 ? 0x81 : 0x82;
@@ -83,6 +85,8 @@ static const struct ble_gatt_chr_def chars[] = {
     // 在原有特征之后追加，保留旧客户端缓存的句柄。
     {.uuid = &garden.u, .access_cb = access_value, .flags = BLE_GATT_CHR_F_READ |
         BLE_GATT_CHR_F_READ_ENC | BLE_GATT_CHR_F_READ_AUTHEN},
+    {.uuid = &tool.u, .access_cb = access_value, .flags = BLE_GATT_CHR_F_WRITE |
+        BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_WRITE_AUTHEN},
     {0}
 };
 
@@ -95,6 +99,7 @@ static bool show_code(int code)
 {
     if (!xSemaphoreTake(gate, pdMS_TO_TICKS(500))) return false;
     if (code >= 0) {
+        ctrl->tool.kind = TOOL_CLEAR;
         snprintf(ctrl->ble_code, sizeof ctrl->ble_code, "%06d", code);
         ctrl->ble_until = esp_timer_get_time()/1000 + 30000;
     } else {
@@ -121,6 +126,10 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     }
     case BLE_GAP_EVENT_DISCONNECT:
         show_code(-1);
+        if (xSemaphoreTake(gate, pdMS_TO_TICKS(300))) {
+            ctrl->tool.kind = TOOL_CLEAR;
+            xSemaphoreGive(gate);
+        }
         ESP_LOGI(tag, "disconnect reason=%d", event->disconnect.reason);
         report("disconnected");
         advertise();
@@ -193,9 +202,9 @@ static void sync_ble(void)
     if (nvs_open("xizai", NVS_READWRITE, &store) == ESP_OK) {
         uint8_t layout = 0;
         esp_err_t err = nvs_get_u8(store, "gatt_layout", &layout);
-        if (err == ESP_ERR_NVS_NOT_FOUND || (err == ESP_OK && layout < 2)) {
+        if (err == ESP_ERR_NVS_NOT_FOUND || (err == ESP_OK && layout < 3)) {
             ble_svc_gatt_changed(1, UINT16_MAX);
-            err = nvs_set_u8(store, "gatt_layout", 2);
+            err = nvs_set_u8(store, "gatt_layout", 3);
             if (err == ESP_OK) err = nvs_commit(store);
         }
         if (err != ESP_OK) ESP_LOGW(tag, "GATT layout: %s", esp_err_to_name(err));

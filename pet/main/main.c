@@ -114,19 +114,23 @@ static void load_pet(nvs_handle_t store, pet_t *p)
 static bool button(control_t *c, int64_t ms)
 {
     static int64_t down = -1;
-    static bool armed, held;
+    static bool armed, held, dismiss;
     if (gpio_get_level(KEY)) {
         bool tap = armed && down >= 0 && !held && ms - down >= 30;
         down = -1;
         armed = true;
         held = false;
         if (tap) {
-            bool was_asleep = c->asleep;
+            bool wake_only = dismiss || c->asleep || tool_visible(&c->tool, ms);
             control_wake(c, ms);
-            return c->connection_ready && !was_asleep;
+            return c->connection_ready && !wake_only;
         }
     } else if (armed) {
-        if (down < 0) down = ms;
+        if (down < 0) {
+            down = ms;
+            // 即使在按下和松开之间结果刚好消退，也不误启动计时。
+            dismiss = tool_visible(&c->tool, ms);
+        }
         if (!held && ms - down >= 3000) {
             held = true;
             control_wake(c, ms);
@@ -184,18 +188,23 @@ void app_main(void)
             c.save_bond = false;
         }
         if (now >= next) {
-            idle_frame_t frame = idle_tick(&idle, now, c.pet.phase == IDLE &&
+            bool displaying = c.pet.phase == IDLE && tool_visible(&c.tool, now);
+            idle_frame_t frame = idle_tick(&idle, now, !displaying && c.pet.phase == IDLE &&
                 !c.forced && control_screen(&c, now) == SCREEN_PET);
             control_action(&c, now, &frame);
             // 使用同一帧的状态快照，SPI 传输期间网页仍可访问。
             pet_t pet = c.pet;
+            tool_t result = c.tool;
             enum screen_mode view = control_screen(&c, now);
             if (view == SCREEN_CODE) bluetooth_screen(keys.name, c.ble_code);
             else if (view == SCREEN_WAIT) waiting_screen(&keys, c.mode, c.ip);
             else if (view == SCREEN_INFO) pairing_screen(&keys, c.mode, c.ip);
             xSemaphoreGive(lock);
             if (view != SCREEN_OFF) {
-                if (view == SCREEN_PET) scene(&pet, now, frame);
+                if (view == SCREEN_PET) {
+                    if (displaying) tool_scene(&result, now);
+                    else scene(&pet, now, frame);
+                }
                 refresh();
             }
             light(view == SCREEN_OFF ? 0 : view == SCREEN_PET ? pet.settings.brightness : 85);

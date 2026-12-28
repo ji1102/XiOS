@@ -4,6 +4,14 @@ import java.time.LocalDate
 import kotlin.random.Random
 
 internal data class GardenLot(val level: String, val title: String, val message: String)
+internal val GardenLot.luck: String get() = when (level) {
+    "上上签" -> "大吉"
+    "上签" -> "吉"
+    "中签" -> "中平"
+    "下签" -> "小凶"
+    "下下签" -> "凶"
+    else -> error("未知签级")
+}
 internal data class DailyTips(val good: List<String>, val skip: List<String>)
 
 internal fun dailyTips(year: Int, month: Int, day: Int, leap: Boolean): DailyTips {

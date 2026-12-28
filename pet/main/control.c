@@ -6,6 +6,7 @@
 
 void control_wake(control_t *c, int64_t ms)
 {
+    c->tool.kind = TOOL_CLEAR;
     c->activity = ms;
     c->asleep = false;
     c->info_until = 0;
@@ -82,6 +83,7 @@ static void respond(control_t *c, int64_t ms, bool pat)
 
 void control_action(control_t *c, int64_t ms, idle_frame_t *frame)
 {
+    if (c->pet.phase == IDLE && tool_visible(&c->tool, ms)) return;
     if (c->pet.phase != IDLE) {
         c->forced = IDLE_NONE;
         c->asleep = false;

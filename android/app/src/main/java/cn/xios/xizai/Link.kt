@@ -16,6 +16,7 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         fun onState(state: Protocol.XizaiState)
         fun onGarden(supported: Boolean, garden: Protocol.Garden?)
         fun onCommandError(msg: String)
+        fun onToolError()
     }
 
     enum class ConnState { DISCONNECTED, PAIRING, CONNECTING, CONNECTED }
@@ -35,6 +36,10 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
     private var statusChar: BluetoothGattCharacteristic? = null
     private var cmdChar: BluetoothGattCharacteristic? = null
     private var gardenChar: BluetoothGattCharacteristic? = null
+    private var toolChar: BluetoothGattCharacteristic? = null
+    internal val supportsTools get() = ready && toolChar != null
+    private var pendingTool: ByteArray? = null
+    private var toolDeadline = 0L
     private var revision: Long? = null
     private var connGen = 0
     private var busy = false
@@ -171,6 +176,8 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         statusChar = null
         cmdChar = null
         gardenChar = null
+        toolChar = null
+        pendingTool = null
         revision = null
         try { gatt?.disconnect(); gatt?.close() } catch (_: Exception) {}
         gatt = null
@@ -179,6 +186,7 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
     }
 
     fun sendCommand(bytes: ByteArray) {
+        pendingTool = null
         if (!ready || gatt == null || cmdChar == null) return cb.onCommandError("设备未连接")
         if (busy) {
             if (pendingCmd != null) return cb.onCommandError("请等待上一条操作完成")
@@ -186,6 +194,17 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
             return
         }
         writeCmd(bytes)
+    }
+
+    // 工具不参与普通命令队列。快速连点只保留最后一次，离线、过期不补发。
+    internal fun sendTool(result: ToolResult, rev: Long) {
+        val target = toolChar ?: return
+        if (!ready || revision != rev || pendingCmd != null) return
+        val bytes = result.encode(rev)
+        if (busy) {
+            pendingTool = bytes
+            toolDeadline = SystemClock.elapsedRealtime() + 1500
+        } else writeCmd(bytes, target)
     }
 
     fun release() {
@@ -271,6 +290,8 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
                     statusChar = svc?.getCharacteristic(UUID.fromString(Protocol.CHAR_STATUS_UUID))
                     cmdChar = svc?.getCharacteristic(UUID.fromString(Protocol.CHAR_CMD_UUID))
                     gardenChar = svc?.getCharacteristic(UUID.fromString(Protocol.CHAR_GARDEN_UUID))
+                    toolChar = svc?.getCharacteristic(UUID.fromString(Protocol.CHAR_TOOL_UUID))
+                        ?.takeIf { it.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0 }
                     if (status == BluetoothGatt.GATT_SUCCESS && statusChar != null && cmdChar != null) {
                         main.removeCallbacks(opTimeoutTask)
                         // 已在配对就等完成事件，否则只读受保护状态，不并发显式发起第二次配对。
@@ -295,7 +316,9 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
                     if (gen != connGen) return@post
                     main.removeCallbacks(opTimeoutTask)
                     busy = false
-                    if (status != BluetoothGatt.GATT_SUCCESS) {
+                    if (c.uuid == toolChar?.uuid) {
+                        if (status != BluetoothGatt.GATT_SUCCESS) cb.onToolError()
+                    } else if (status != BluetoothGatt.GATT_SUCCESS) {
                         pendingCmd = null
                         cb.onCommandError("指令被拒绝或版本过期 (code=$status)，正在刷新")
                     }
@@ -355,10 +378,15 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
     }
 
     private fun dispatchPending(rev: Long) {
-        val next = pendingCmd ?: return
+        val next = pendingCmd
         pendingCmd = null
-        if (Protocol.matchesRevision(next, rev)) writeCmd(next)
-        else cb.onCommandError("设备状态已更新，请重新操作")
+        val tool = pendingTool
+        pendingTool = null
+        if (next != null) {
+            if (Protocol.matchesRevision(next, rev)) writeCmd(next)
+            else cb.onCommandError("设备状态已更新，请重新操作")
+        } else if (tool != null && SystemClock.elapsedRealtime() <= toolDeadline &&
+            Protocol.matchesRevision(tool, rev)) writeCmd(tool, toolChar)
     }
 
     @Suppress("DEPRECATION")
@@ -372,9 +400,9 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
     }
 
     @Suppress("DEPRECATION")
-    private fun writeCmd(bytes: ByteArray) {
+    private fun writeCmd(bytes: ByteArray, target: BluetoothGattCharacteristic? = cmdChar) {
         val g = gatt ?: return
-        val c = cmdChar ?: return
+        val c = target ?: return
         busy = true
         main.postDelayed(opTimeoutTask, 5_000L)
         val ok = if (Build.VERSION.SDK_INT >= 33) {
@@ -387,7 +415,7 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         if (!ok) {
             main.removeCallbacks(opTimeoutTask)
             busy = false
-            cb.onCommandError("发送失败，请稍后重试")
+            if (c === toolChar) cb.onToolError() else cb.onCommandError("发送失败，请稍后重试")
         }
     }
 

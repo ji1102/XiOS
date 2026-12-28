@@ -1,5 +1,6 @@
 #pragma once
 #include "pet.h"
+#include "tool.h"
 #include <stddef.h>
 
 enum link_mode { LINK_AP, LINK_JOINING, LINK_STA };
@@ -11,6 +12,7 @@ typedef struct {
 
 typedef struct {
     pet_t pet;
+    tool_t tool;
     enum link_mode mode;
     char ip[16];
     bool saved;

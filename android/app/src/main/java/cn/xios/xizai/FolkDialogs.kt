@@ -126,8 +126,9 @@ internal class FolkDialogs(private val ui: MainActivity) {
             val index = gardenLots.indices.filter { it != lastLot }.random()
             lastLot = index
             val lot = gardenLots[index]
+            ui.showTool(ToolResult.lot(index))
             sheet.start()
-            sheet.text("第 ${index+1} 签   ·   ${lot.level}",14,ui.mintColor)
+            sheet.text("第 ${index+1} 签   ·   ${lot.level}   ·   ${lot.luck}",14,ui.mintColor)
             sheet.text(lot.title,22,ui.goldColor,true)
             sheet.text("${petName()}递给你一张小纸条",13,ui.textSub)
             sheet.text(lot.message,17)
@@ -140,6 +141,7 @@ internal class FolkDialogs(private val ui: MainActivity) {
     fun today() {
         val lunar = LunarDay(LocalDate.now())
         val tips = dailyTips(lunar.year,lunar.month,lunar.day,lunar.leap)
+        ui.showTool(ToolResult.day(tips))
         with(Sheet("今日宜忌")) {
             text(lunar.label,19,ui.goldColor,true)
             text(lunar.date.toString(),13,ui.textSub)
@@ -156,6 +158,7 @@ internal class FolkDialogs(private val ui: MainActivity) {
         val sheet = Sheet("圣杯占卜 · 掷筊")
         fun toss() {
             val result = MoonBlocks.toss()
+            ui.showTool(ToolResult.cup(result))
             sheet.start()
             sheet.tokens(listOf(result.left,result.right).map { if (it) "阳" else "阴" },true)
             sheet.text(result.cup.title,23,ui.goldColor,true)
@@ -205,11 +208,12 @@ internal class FolkDialogs(private val ui: MainActivity) {
             }
             sheet.bottom(if (count in 1..5) "暂时收好后可在本次使用中继续" else "民俗体验 · 仅供娱乐")
             if (count == 6) {
-                sheet.next("重新起卦") { casts.clear(); update() }
+                sheet.next("重新起卦") { casts.clear(); ui.showTool(ToolResult.clear()); update() }
             } else {
                 sheet.next("摇${lineNames[count]}") {
                     if (casts.isEmpty()) castDate = LocalDate.now()
                     casts += Cast.roll()
+                    ui.showTool(ToolResult.hex(casts))
                     update()
                 }
             }

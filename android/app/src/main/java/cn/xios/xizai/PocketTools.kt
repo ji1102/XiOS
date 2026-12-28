@@ -10,7 +10,7 @@ import android.view.View
 import android.widget.*
 import kotlin.random.Random
 
-/** 工具结果只在手机上显示，不写入宠物的记忆或成长。 */
+/** 手机抽取一次，方屏可同步显示，不写入宠物的记忆或成长。 */
 internal class PocketTools(private val ui: MainActivity) {
     private val prefs = ui.getSharedPreferences("pocket_tools", Context.MODE_PRIVATE)
     private val folk = FolkDialogs(ui)
@@ -83,16 +83,20 @@ internal class PocketTools(private val ui: MainActivity) {
 
     private fun turn() {
         val answer = book.turn()
+        ui.showTool(ToolResult.page(book.page!!))
         reveal("第 ${book.page!! + 1} 页   ·   本轮 ${book.opened}/${book.size}",answer,::turn,true)
     }
 
     private fun coin() {
-        val face = if (Random.nextBoolean()) "正面" else "反面"
+        val heads = Random.nextBoolean()
+        val face = if (heads) "正面" else "反面"
+        ui.showTool(ToolResult.coin(heads))
         reveal("掷硬币   ·   轻点再掷","硬币落地，${face}朝上。",::coin,true)
     }
 
     private fun dice(count: Int) {
         val values = rollDice(count)
+        ui.showTool(ToolResult.dice(values))
         reveal("$count 颗骰子   ·   合计 ${values.sum()}   ·   轻点再掷",values.joinToString("   "),{ dice(count) })
     }
 
@@ -103,7 +107,9 @@ internal class PocketTools(private val ui: MainActivity) {
     }
 
     private fun number() {
-        reveal("$low 至 $high   ·   轻点再抽",drawNumber(low,high).toString(),::number)
+        val value = drawNumber(low,high)
+        ui.showTool(ToolResult.number(value))
+        reveal("$low 至 $high   ·   轻点再抽",value.toString(),::number)
     }
 
     private fun chooseRange() {
