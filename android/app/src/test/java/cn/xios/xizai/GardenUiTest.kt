@@ -101,6 +101,77 @@ class GardenUiTest {
         again.pause().stop().destroy()
     }
 
+    private fun labels(dialog: AlertDialog) =
+        visible(dialog.window!!.decorView).filterIsInstance<TextView>().map { it.text.toString() }
+
+    @Test @Config(qualifiers = "w320dp-h640dp")
+    fun fourFolkToolsAndSixSteps() {
+        val ctrl = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = ctrl.get()
+        tap(a,"选择风  ·  飒飒")
+        tap(a,"工具")
+        fun open(label: String): AlertDialog {
+            tap(a,label)
+            ShadowLooper.idleMainLooper()
+            return ShadowAlertDialog.getLatestAlertDialog().also { check(it.isShowing) }
+        }
+        fun AlertDialog.next() {
+            getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            ShadowLooper.idleMainLooper()
+        }
+        fun AlertDialog.closeSheet() {
+            getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+            ShadowLooper.idleMainLooper()
+            check(!isShowing)
+        }
+        val lots = open("随缘抽签")
+        val before = labels(lots)
+        check(before.any { "飒飒" in it })
+        lots.next()
+        check(before != labels(lots))
+        lots.closeSheet()
+        val day = open("今日宜忌")
+        val tips = labels(day)
+        check("宜" in tips && "忌" in tips && day.getButton(AlertDialog.BUTTON_POSITIVE).visibility == View.GONE)
+        day.closeSheet()
+        val same = open("今日宜忌")
+        check(labels(same) == tips)
+        same.closeSheet()
+        val blocks = open("圣杯占卜")
+        repeat(4) {
+            val words = labels(blocks)
+            check(words.count { it == "阳" || it == "阴" } == 2)
+            check(Cup.values().single { it.title in words }.pair in words)
+            blocks.next()
+        }
+        blocks.closeSheet()
+        val first = open("六爻起卦")
+        repeat(2) { first.next() }
+        check(labels(first).any { "2 / 6" in it })
+        first.closeSheet()
+        val resumed = open("六爻起卦")
+        check(labels(resumed).any { "2 / 6" in it })
+        repeat(4) { resumed.next() }
+        val result = labels(resumed)
+        check(result.any { it.startsWith("本卦 ·") } && result.any { "6 / 6" in it })
+        check(result.any { it.startsWith("变卦 ·") || "无变卦" in it })
+        resumed.next()
+        check("默想一件事" in labels(resumed))
+        resumed.closeSheet()
+        tap(a,"家园")
+        check(text(a,"相伴 0 天"))
+        ctrl.pause().stop().destroy()
+    }
+
+    @Test fun lunarCalendarHasStableDayBoundaries() {
+        val first = LunarDay(java.time.LocalDate.of(2024,2,10))
+        val eve = LunarDay(first.date.minusDays(1))
+        check(first.year == 2024 && first.month == 1 && first.day == 1 && "正月初一" in first.label)
+        check(eve.year == 2023 && eve.month == 12 && "腊月" in eve.label)
+        val leap = LunarDay(java.time.LocalDate.of(2025,7,25))
+        check(leap.leap && "闰六月初一" in leap.label)
+    }
+
     @Test fun adoptionInteractionMemoryAndRestart() {
         val ctrl = Robolectric.buildActivity(MainActivity::class.java).setup()
         val a = ctrl.get()

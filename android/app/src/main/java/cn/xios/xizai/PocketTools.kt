@@ -13,6 +13,7 @@ import kotlin.random.Random
 /** 工具结果只在手机上显示，不写入宠物的记忆或成长。 */
 internal class PocketTools(private val ui: MainActivity) {
     private val prefs = ui.getSharedPreferences("pocket_tools", Context.MODE_PRIVATE)
+    private val folk = FolkDialogs(ui)
     private val book = AnswerBook(prefs.getString("deck_v1",null)) {
         prefs.edit().putString("deck_v1",it).apply()
     }
@@ -46,6 +47,15 @@ internal class PocketTools(private val ui: MainActivity) {
         panel.addView(display)
         pair("答案之书",::turn,"掷硬币",::coin)
         pair("掷骰子",::chooseDice,"随机数字",::chooseRange)
+        panel.addView(TextView(ui).apply {
+            text = "随缘小铺"
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = 14f
+            setTextColor(ui.goldColor)
+            setPadding(0,ui.dp(18),0,0)
+        })
+        pair("随缘抽签",folk::fortune,"今日宜忌",folk::today)
+        pair("圣杯占卜",folk::blocks,"六爻起卦",folk::six)
     }
     private fun pair(a: String, left: () -> Unit, b: String, right: () -> Unit) {
         val line = LinearLayout(ui)

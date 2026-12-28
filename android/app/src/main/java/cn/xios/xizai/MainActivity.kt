@@ -298,7 +298,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
         addView(cSet)
 
         val cDev = card().apply {
-            addView(sectionTitle("蓝牙方屏  ·  0.2.1"))
+            addView(sectionTitle("蓝牙方屏  ·  0.2.2"))
             savedDevText = TextView(this@MainActivity).apply { textSize = 13f; setTextColor(textSub); setPadding(0, 0, 0, dp(8)) }
             addView(savedDevText)
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
