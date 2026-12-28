@@ -39,6 +39,11 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
     private var toolChar: BluetoothGattCharacteristic? = null
     internal val supportsTools get() = ready && toolChar != null
     private var pendingTool: ByteArray? = null
+    private var pendingMirror: ByteArray? = null
+    private var writingMirror = false
+    private var rejectedMirror = false
+    internal var mirroring = false
+        private set
     private var toolDeadline = 0L
     private var revision: Long? = null
     private var connGen = 0
@@ -146,6 +151,10 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
     }
 
     fun reconnectSaved() {
+        if (ready && gatt != null) {
+            if (!busy) readStatus()
+            return
+        }
         if (pairingAddr != null || (gatt != null && !ready)) return
         val addr = savedAddress()
         if (addr != null) return connect(addr, savedName())
@@ -178,6 +187,10 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         gardenChar = null
         toolChar = null
         pendingTool = null
+        pendingMirror = null
+        writingMirror = false
+        rejectedMirror = false
+        mirroring = false
         revision = null
         try { gatt?.disconnect(); gatt?.close() } catch (_: Exception) {}
         gatt = null
@@ -205,6 +218,17 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
             pendingTool = bytes
             toolDeadline = SystemClock.elapsedRealtime() + 1500
         } else writeCmd(bytes, target)
+    }
+
+    internal fun sendMirror(frame: ByteArray) {
+        if (!supportsTools || rejectedMirror) return
+        pendingMirror = frame
+        // onState 也会触发首帧。等待当前读回调跑完，不并发发起 GATT 请求。
+        val gen = connGen
+        main.post {
+            if (gen == connGen && !busy && pendingMirror != null)
+                revision?.let { dispatchPending(it) }
+        }
     }
 
     fun release() {
@@ -316,7 +340,15 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
                     if (gen != connGen) return@post
                     main.removeCallbacks(opTimeoutTask)
                     busy = false
-                    if (c.uuid == toolChar?.uuid) {
+                    if (writingMirror) {
+                        writingMirror = false
+                        mirroring = status == BluetoothGatt.GATT_SUCCESS
+                        // 只支持工具的固件拒绝格式 2。保留原有工具与花园读取。
+                        if (!mirroring) {
+                            rejectedMirror = true
+                            pendingMirror = null
+                        }
+                    } else if (c.uuid == toolChar?.uuid) {
                         if (status != BluetoothGatt.GATT_SUCCESS) cb.onToolError()
                     } else if (status != BluetoothGatt.GATT_SUCCESS) {
                         pendingCmd = null
@@ -387,6 +419,12 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
             else cb.onCommandError("设备状态已更新，请重新操作")
         } else if (tool != null && SystemClock.elapsedRealtime() <= toolDeadline &&
             Protocol.matchesRevision(tool, rev)) writeCmd(tool, toolChar)
+        else if (!busy && !rejectedMirror && supportsTools) {
+            val frame = pendingMirror ?: return
+            pendingMirror = null
+            writingMirror = true
+            writeCmd(frame,toolChar)
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -415,7 +453,10 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         if (!ok) {
             main.removeCallbacks(opTimeoutTask)
             busy = false
-            if (c === toolChar) cb.onToolError() else cb.onCommandError("发送失败，请稍后重试")
+            if (writingMirror) {
+                writingMirror = false
+                mirroring = false
+            } else if (c === toolChar) cb.onToolError() else cb.onCommandError("发送失败，请稍后重试")
         }
     }
 

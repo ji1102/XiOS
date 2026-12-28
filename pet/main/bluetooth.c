@@ -128,6 +128,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         show_code(-1);
         if (xSemaphoreTake(gate, pdMS_TO_TICKS(300))) {
             ctrl->tool.kind = TOOL_CLEAR;
+            ctrl->mirror.active = false;
             xSemaphoreGive(gate);
         }
         ESP_LOGI(tag, "disconnect reason=%d", event->disconnect.reason);

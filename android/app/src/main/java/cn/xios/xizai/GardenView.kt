@@ -21,6 +21,9 @@ class GardenView(context: Context, private val live: Boolean = false) : View(con
     private var elapsed = 0L
     private var resumedAt = 0L
     private val update = Runnable { tick() }
+    // 只通知新动作，8 fps 动画由方屏在本地播放。
+    internal var onMotion: ((GardenArt.Pose) -> Unit)? = null
+    private var lastPose: GardenArt.Pose? = null
 
     init {
         background = GradientDrawable().apply {
@@ -46,6 +49,7 @@ class GardenView(context: Context, private val live: Boolean = false) : View(con
 
     fun play(pose: GardenArt.Pose) {
         removeCallbacks(update)
+        lastPose = pose
         motion.start(now(),pose,asleep)
         if (live && visible && ValueAnimator.areAnimatorsEnabled()) tick()
         else paintFrame(pose, if (live) 11 else 0)
@@ -59,6 +63,10 @@ class GardenView(context: Context, private val live: Boolean = false) : View(con
     private fun tick() {
         if (!visible) return
         val frame = motion.sample(now())
+        if (frame.pose != lastPose) {
+            lastPose = frame.pose
+            onMotion?.invoke(frame.pose)
+        }
         if (!ValueAnimator.areAnimatorsEnabled()) {
             paintFrame(frame.pose,11)
             return

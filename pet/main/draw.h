@@ -2,6 +2,9 @@
 #include "pet.h"
 #include <string.h>
 
+void social_scene(enum social_cue cue, int beat, int step);
+void clock_face(const pet_t *p, int left);
+
 enum color {
     NIGHT, DUSK, HAZE, CLOUD, SHADOW, INK, BROWN,
     WHITE, CREAM, PEACH, APRICOT, PINK, ROSE,

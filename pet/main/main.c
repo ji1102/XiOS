@@ -19,6 +19,7 @@ enum { LCD_X_GAP = 320 - 240 };
 static esp_lcd_panel_handle_t panel;
 static esp_lcd_panel_io_handle_t io;
 static DMA_ATTR uint16_t strip[10][240];
+extern const uint8_t spirits[] asm("_binary_spirits_dat_start");
 
 static void screen_init(void)
 {
@@ -195,6 +196,7 @@ void app_main(void)
             // 使用同一帧的状态快照，SPI 传输期间网页仍可访问。
             pet_t pet = c.pet;
             tool_t result = c.tool;
+            mirror_t companion = c.mirror;
             enum screen_mode view = control_screen(&c, now);
             if (view == SCREEN_CODE) bluetooth_screen(keys.name, c.ble_code);
             else if (view == SCREEN_WAIT) waiting_screen(&keys, c.mode, c.ip);
@@ -203,6 +205,7 @@ void app_main(void)
             if (view != SCREEN_OFF) {
                 if (view == SCREEN_PET) {
                     if (displaying) tool_scene(&result, now);
+                    else if (companion.active) mirror_scene(&companion,&pet,now,spirits);
                     else scene(&pet, now, frame);
                 }
                 refresh();

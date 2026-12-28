@@ -11,7 +11,7 @@ import android.widget.*
 import cn.xios.xizai.companion.*
 import java.time.Clock
 
-/** 手机主页、独立存档与手记。蓝牙只接收可选的演出指令。 */
+/** 手机主页、独立存档与手记。只向方屏发送形象、进度和动作编号。 */
 internal class GardenPages(
     private val ui: MainActivity,
     private val mirrorTrick: (Int) -> Unit,
@@ -31,6 +31,8 @@ internal class GardenPages(
     val page = stack()
     private val board = label("", 13, ui.mintColor).apply { visibility = View.GONE }
     private val scene = GardenView(ui, live = true)
+    internal var snapshot: Mirror? = null
+        private set
     private val name = label("", 23, ui.textMain, true)
     private val stage = label("", 13, ui.textSub)
     private val speech = label("", 16, ui.textMain).apply {
@@ -58,6 +60,7 @@ internal class GardenPages(
     }
 
     init {
+        scene.onMotion = { pose -> snapshot?.let { ui.mirrorPet(it.frame(pose)) } }
         val title = row()
         title.cell(stack().apply { line(name);line(stage,2) })
         title.addView(button("换精灵") { picker() }, dp(84), dp(44))
@@ -84,6 +87,7 @@ internal class GardenPages(
                     .setItems(Protocol.ACTION_NAMES) { _, index ->
                         scene.play(GardenMotion.tricks[index])
                         mirrorTrick(index + 1)
+                        snapshot?.let { ui.mirrorPet(it.frame(GardenMotion.tricks[index],true)) }
                     }.show()
             },8,48)
         },10)
@@ -158,19 +162,23 @@ internal class GardenPages(
     private fun visit(event: Visit) {
         session?.visit(event) ?: return
         event.boardOp?.let(mirror)
-        render()
+        render(wake = true)
     }
 
-    private fun render() {
+    private fun render(wake: Boolean = false) {
         val current = session ?: return
         val pet = current.pet
         val g = pet.growth
+        val currentImage = Mirror(pet.spirit,g,pet.resting)
+        snapshot = currentImage
         name.text = "${pet.spirit.nameZh}  ·  ${pet.spirit.element}"
         stage.text = "${g.stage.title}   /   相伴 ${g.days} 天" + (g.adult?.let { "   /   ${pet.form}" } ?: "")
+        stage.append("\n" + currentImage.stats)
         speech.text = current.words
         pause.text = if (pet.paused) "继续聊" else "晚点聊"
         scene.contentDescription = "${pet.form}的花园，点一下摸摸头"
         scene.show(pet.spirit,g.adult,current.pose,pet.resting)
+        ui.mirrorPet(currentImage.frame(current.pose,wake))
     }
 
     fun showBook() {

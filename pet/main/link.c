@@ -82,8 +82,25 @@ static bool valid_result(uint8_t kind, const uint8_t *p)
     return true;
 }
 
+// 同一个可选写特征，格式 2 为可丢弃的手机画面，不是一次成长或计时命令。
+static int mirror_update(control_t *c, int64_t now, const uint8_t *p)
+{
+    if (p[1] >= 6 || p[2] > 3 || p[3] > 1 || p[8] > 5 || p[9] >= 11 ||
+        p[10] > 1 || p[11] || p[12] || p[13] || p[14] || p[15]) return 400;
+    if (!c->connection_ready) return 503;
+    uint32_t close = 0;
+    for (int i=0; i<4; i++) close |= (uint32_t)p[4+i] << (8*i);
+    if (p[10] && c->pet.phase == IDLE && !c->request && c->mode != LINK_JOINING &&
+        (control_screen(c,now) == SCREEN_PET || control_screen(c,now) == SCREEN_OFF))
+        control_wake(c,now);
+    c->mirror = (mirror_t){.since=now,.active=true,.spirit=p[1],.adult=p[2],
+        .sleeping=p[3],.close=close,.flowers=p[8],.pose=p[9]};
+    return 200;
+}
+
 int link_tool(control_t *c, int64_t now, const uint8_t *in, size_t n)
 {
+    if (n == XIZAI_TOOL_SIZE && in[0] == 2) return mirror_update(c, now, in);
     if (n != XIZAI_TOOL_SIZE || in[0] != 1 || !valid_result(in[5],in+6)) return 400;
     uint32_t rev = 0;
     for (int i = 0; i < 4; i++) rev |= (uint32_t)in[1+i] << (8*i);

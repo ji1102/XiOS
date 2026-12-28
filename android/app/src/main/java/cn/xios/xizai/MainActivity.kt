@@ -304,7 +304,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
         addView(cSet)
 
         val cDev = card().apply {
-            addView(sectionTitle("蓝牙方屏  ·  0.2.3"))
+            addView(sectionTitle("蓝牙方屏  ·  0.2.4"))
             savedDevText = TextView(this@MainActivity).apply { textSize = 13f; setTextColor(textSub); setPadding(0, 0, 0, dp(8)) }
             addView(savedDevText)
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
@@ -490,6 +490,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
     override fun onState(state: Protocol.XizaiState) {
         val first = curState == null
         curState = state
+        if (first) garden.snapshot?.let { mirrorPet(it.frame()) }
         timerText.text = String.format(Locale.US, "%02d:%02d", state.remainingSec / 60, state.remainingSec % 60)
         val pName = when (state.phase) { 1 -> "专注中"; 2 -> "休息中"; else -> "待机中" }
         phaseText.text = buildString {
@@ -511,6 +512,14 @@ class MainActivity : Activity(), XizaiLink.Listener {
     }
 
     override fun onGarden(supported: Boolean, garden: Protocol.Garden?) {
+        val phone = this.garden.snapshot
+        if (link.mirroring && phone != null) {
+            val cue = garden?.cue?.takeIf { it != Protocol.Cue.QUIET }?.label
+            this.garden.boardStatus(if (cue == null) "方屏已跟随手机" else "方屏 · $cue")
+            deviceGarden.text = "方屏跟随手机\n${phone.summary}" +
+                (garden?.let { "\n断开后使用方屏独立存档 · 亲密度 ${it.affinity} · 花朵 ${it.flowers}/5" } ?: "")
+            return
+        }
         val msg = when {
             !supported -> "当前固件未支持花园，仍可使用方屏互动和计时。"
             garden == null -> "方屏花园同步中…"
@@ -519,6 +528,10 @@ class MainActivity : Activity(), XizaiLink.Listener {
         this.garden.boardStatus(msg)
         deviceGarden.text = msg + if (garden != null)
             "\n外形 ${garden.stage}/5 · 有效摸头 ${garden.pats} 次 · 招呼 ${garden.waves} 次" else ""
+    }
+
+    internal fun mirrorPet(frame: ByteArray) {
+        if (curState != null) link.sendMirror(frame)
     }
 
     internal fun showTool(result: ToolResult) {
