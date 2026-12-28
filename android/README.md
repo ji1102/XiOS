@@ -1,8 +1,8 @@
-# 熹仔安卓测试版 0.2.2
+# 熹仔安卓测试版 0.2.3
 
-[下载 APK](apk/XiZai-v0.2.2.apk) · [精灵预览](../docs/精灵花园.png) · [核心规则](../docs/宠物核心系统.md)
+[下载 APK](apk/XiZai-v0.2.3.apk) · [精灵预览](../docs/精灵花园.png) · [核心规则](../docs/宠物核心系统.md)
 
-安卓 8 及以上。登录私有仓库后点 **Download raw file**，也可以从电脑复制到手机。与仓库 0.2.1、0.2.0 包名及签名一致，版本号升至 8。请保留旧版，直接覆盖安装。无需烧录或清空配对。实际升级待验证。
+安卓 8 及以上。登录私有仓库后点 **Download raw file**，也可以从电脑复制到手机。与 0.2.2 的包名、签名和权限一致，版本代码升至 9。请保留旧版，直接覆盖安装。手机离线使用无需升级方屏。真机覆盖安装待验证。
 
 ## 不接方屏也能玩
 
@@ -15,7 +15,20 @@
 
 - 「答案之书」共 200 页，随缘决的 185 条回答去重后为 184 条，另保留旧版 8 条并新增 8 条。点按钮或结果翻下一页。每轮翻完才重新洗牌，相邻两轮也不会立即重复。手机保留翻页进度，换宠或重启不重置。
 - 「掷硬币」显示正反面。「掷骰子」可选 1～6 颗，逐颗显示点数并计算总和。「随机数字」提供 1～10、1～100、1～1000 三个快捷范围，可手动输入含负数的整数区间，包含两端。点结果可以按原设置再来一次。
-- 上述工具完全离线，结果只显示在手机上。方屏专注计时、目标和统计仍在工具页，与手机养成无关。
+- 上述工具可离线使用。方屏专注计时、目标和统计仍在工具页，与手机养成无关。
+
+## 方屏同步
+
+在「设备」连接支持[工具显示](../pet/README.md#工具显示)的方屏。回到「工具」，看到「方屏同步已开启」即可试用。手机只抽取一次，待机显示结果约 8 秒，息屏时会唤醒。短按 BOOT 提前收起。计时、配对和配网优先，旧固件和离线时只看手机。断开后不补发。
+
+| 手机上点什么 | 方屏显示什么 |
+| --- | --- |
+| 掷硬币、随机数字、掷骰子 | 金色正面或薄荷色反面、有符号整数、各颗骰子的点数和合计 |
+| 答案之书、随缘抽签 | 页码和原句、签号与签级、吉凶和签题。详细签语留在手机 |
+| 六爻起卦、圣杯占卜 | 每次更新一爻，金点标出动爻。有变化时第 4 秒切至变卦。筊杯显示左右阴阳与杯名 |
+| 今日宜忌 | 先宜后忌，各显示 6 秒 |
+
+![方屏固件绘图预览，电脑生成](../docs/方屏工具.png)
 
 ## 随缘小铺
 
@@ -89,4 +102,17 @@ kotlinc "$src/GardenLots.kt" "$src/Readings.kt" "$src/FolkGames.kt" android/test
 java -jar "$env:TEMP/xizai-folk.jar"
 ```
 
-[界面测试](app/src/test/java/cn/xios/xizai/GardenUiTest.kt) 使用 JUnit 4 和 Robolectric 4.16.1 模拟 Android 15。可在 Android Studio 运行，或在 android 目录执行 `gradle :app:testDebugUnitTest`。本次用本地 Kotlin 编译器与 JUnitCore 直接运行，七个测试均通过。板端状态通过界面回调注入，蓝牙配对记录使用合成数据。实际配对和真机渲染需单独确认。
+下面的联测将手机工具结果交给 C3 的接收与绘图代码。JVM 从进程管道读回像素并保存方屏预览。可选的最后两条命令从同一套词表重新生成字模，先将环境变量 `NOTO_SC_MEDIUM` 设为字体文件路径。
+
+```powershell
+$j = "$env:IDF_PATH/components/json/cJSON"
+$src = "android/app/src/main/java/cn/xios/xizai"
+$data = @("$src/GardenLots.kt","$src/Readings.kt","$src/FolkGames.kt","$src/BookPages.kt")
+gcc -std=c11 -O2 -Ipet/main "-I$j" pet/main/pet.c pet/main/control.c pet/main/link.c pet/main/scene.c pet/main/idle.c pet/main/tool_scene.c "$j/cJSON.c" android/tests/tool_peer.c -o "$env:TEMP/tool-peer.exe"
+kotlinc @data "$src/Protocol.kt" "$src/ToolResult.kt" android/tests/ToolLinkTest.kt -include-runtime -d "$env:TEMP/tools.jar"
+java -jar "$env:TEMP/tools.jar" "$env:TEMP/tool-peer.exe" "$env:TEMP/xizai-tools.png"
+kotlinc @data android/tests/MakeToolText.kt -include-runtime -d "$env:TEMP/text.jar"
+java -jar "$env:TEMP/text.jar" "$env:NOTO_SC_MEDIUM" pet/main/tool_text.h
+```
+
+[界面测试](app/src/test/java/cn/xios/xizai/GardenUiTest.kt) 使用 JUnit 4 和 Robolectric 4.16.1 模拟 Android 15。可在 Android Studio 运行，或在 android 目录执行 `gradle :app:testDebugUnitTest`。本次用本地 Kotlin 编译器与 JUnitCore 直接运行，八个测试均通过。模拟 GATT 检查硬币实际写入值、连续翻页和计时中禁发，配对记录使用合成数据。实际连接和真机渲染需单独确认。
