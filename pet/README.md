@@ -32,6 +32,33 @@
 
 升级时固件通过 `gatt_layout` 记录服务布局版本，尝试通知已订阅 Service Changed 的客户端重新发现服务。旧配对的缓存刷新仍需真机验证，请勿为此清空绑定或存档。网页与方屏、蓝牙共用 [blooms](main/pet.c) 计算开花数，网页读取 `flowers`。
 
+## 方屏跟随手机
+
+安卓 0.2.4 在已完成认证且读到基础状态后，复用可选写特征 `6`。首个画面获得写入确认才显示「方屏已跟随手机」。旧工具固件拒绝格式 2 时本次连接停止发送画面，继续支持格式 1 的工具。连接时发送默认站姿或睡姿，之后按动作变化发送。断开时退出跟随，保留原有板端存档。普通命令和工具优先于排队中的画面。
+
+[手机画面帧](../android/app/src/main/java/cn/xios/xizai/Mirror.kt)共 16 字节。类型 2 只改内存画面，不能改变计时、养成和绑定，不要求 rev。
+
+| 偏移 | 内容 |
+| --- | --- |
+| 0 | 2 |
+| 1 | 0～5 依次为阳光、风、云、水、芽、山 |
+| 2、3 | 形态 0 未成年、1 亲密、2 陪伴、3 探索。睡眠标记 0 或 1 |
+| 4～7、8 | 亲密分（小端）、花朵数 0～5 |
+| 9、10 | 动作 0～10，依次为待机、摸头、招呼、睡眠、探索、打哈欠、伸懒腰、张望、偷看、揉脸、陪伴。手动唤醒标记 0 或 1 |
+| 11～15 | 保留，填零 |
+
+手机绘图代码通过 [MakeSpirits.kt](../android/tests/MakeSpirits.kt) 生成共享色表和分块去重的图集。C3 每次仅解码一帧。下列命令从仓库根目录运行，最后一条对照实际手机画布与 C 渲染器的 120 × 100 像素区域，单独生成带进度栏的[预览](../docs/方屏精灵.png)。
+
+```powershell
+$src = "android/app/src/main/java/cn/xios/xizai"
+$j = "$env:IDF_PATH/components/json/cJSON"
+kotlinc "$src/companion/Growth.kt" "$src/GardenArt.kt" android/tests/MakeSpirits.kt -include-runtime -d "$env:TEMP/atlas.jar"
+java -jar "$env:TEMP/atlas.jar" pet/main
+gcc -std=c11 -O2 -Ipet/main "-I$j" pet/main/pet.c pet/main/control.c pet/main/link.c pet/main/scene.c pet/main/idle.c pet/main/tool_scene.c pet/main/mirror.c "$j/cJSON.c" android/tests/mirror_peer.c -o "$env:TEMP/mirror-peer.exe"
+kotlinc "$src/companion/Growth.kt" "$src/GardenArt.kt" "$src/Mirror.kt" android/tests/MirrorTest.kt -include-runtime -d "$env:TEMP/mirror.jar"
+java -jar "$env:TEMP/mirror.jar" "$env:TEMP/mirror-peer.exe" pet/main/spirits.dat "$env:TEMP/spirits.png"
+```
+
 ## 工具显示
 
 安卓 0.2.3 发现 `24a10006-4ada-4cee-a57a-e6be5d01c311` 可写时启用。由[手机编码](../android/app/src/main/java/cn/xios/xizai/ToolResult.kt)，用带响应的写操作发送。固定 16 字节，偏移 0 为格式 1，1～4 为当前 rev 的小端值，5 为下表类型，6～15 为载荷，未用字节必须补零。
@@ -62,7 +89,7 @@
 
 ## 花园版验收
 
-实物已更新至 `b8d903a`，完成应用回读与串口启动检查。以下为尚待完成的手机与实物验收。
+工具版 `b8d903a` 已由负责人确认可同步硬币。跟随版 `d828741` 的真机验收请先在安卓 0.2.4「家园」换一次精灵、摸一次头，比对爱心旁的数字与花朵，随后断开再重连。旧版独立花园可用网页或未开启跟随的客户端验证。
 
 1. 免按键连接后观察五株小芽，空闲约 30 秒等气泡。网页默认打开「互动」，番茄钟在「工具」内。
 2. 通过 App 或网页回应邀请，第一次应开一朵花。连续点两次仍只计一次。新一轮邀请到来时，试试另一种回应。
