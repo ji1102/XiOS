@@ -4,10 +4,9 @@ object Protocol {
     const val SERVICE_UUID = "24a10001-4ada-4cee-a57a-e6be5d01c311"
     const val CHAR_STATUS_UUID = "24a10003-4ada-4cee-a57a-e6be5d01c311"
     const val CHAR_CMD_UUID = "24a10004-4ada-4cee-a57a-e6be5d01c311"
+    const val CHAR_GARDEN_UUID = "24a10005-4ada-4cee-a57a-e6be5d01c311"
 
     val ACTION_NAMES = arrayOf("打哈欠", "伸懒腰", "张望", "偷看", "揉脸")
-    private val LEVEL_THRESHOLDS = intArrayOf(0, 1, 4, 12, 30)
-    private val LEVEL_NAMES = arrayOf("初芽", "凝露", "微光", "晨曦", "满辉")
 
     data class XizaiState(
         val phase: Int,
@@ -23,7 +22,21 @@ object Protocol {
         val screenOffMin: Int
     )
 
-    data class LevelInfo(val level: Int, val name: String, val curBase: Int, val nextTarget: Int?, val progress: Float)
+    enum class Cue(val label: String) {
+        QUIET("安静待着"), ASK_PAT("想被摸摸头"), ASK_WAVE("在等你打招呼"),
+        GOT_PAT("收到了摸摸头"), GOT_WAVE("收到了招呼")
+    }
+    data class Garden(val cue: Cue, val stage: Int, val flowers: Int, val affinity: Long,
+                      val pats: Int, val waves: Int)
+
+    fun parseGarden(data: ByteArray, revision: Long): Garden? {
+        if (data.size != 16 || data[0].toInt() != 1 || u32(data, 4) != revision) return null
+        val cue = Cue.values().getOrNull(data[1].toInt()) ?: return null
+        val stage = data[2].toInt()
+        val flowers = data[3].toInt()
+        if (stage !in 1..5 || flowers !in 0..5) return null
+        return Garden(cue, stage, flowers, u32(data, 8), u16(data, 12), u16(data, 14))
+    }
 
     fun parseStatus(d: ByteArray): XizaiState? {
         if (d.size != 20 || (d[0].toInt() and 0xFF) != 1) return null
@@ -74,15 +87,6 @@ object Protocol {
             this[7] = brightness.toByte()
             this[8] = screenOffMin.toByte()
         }
-
-    fun levelOf(rounds: Long): LevelInfo {
-        var idx = 0
-        for (i in LEVEL_THRESHOLDS.indices) if (rounds >= LEVEL_THRESHOLDS[i]) idx = i
-        val cur = LEVEL_THRESHOLDS[idx]
-        val next = if (idx + 1 < LEVEL_THRESHOLDS.size) LEVEL_THRESHOLDS[idx + 1] else null
-        val prog = if (next == null) 1f else ((rounds - cur).toFloat() / (next - cur)).coerceIn(0f, 1f)
-        return LevelInfo(idx + 1, LEVEL_NAMES[idx], cur, next, prog)
-    }
 
     private fun u16(b: ByteArray, i: Int): Int =
         (b[i].toInt() and 0xFF) or ((b[i + 1].toInt() and 0xFF) shl 8)

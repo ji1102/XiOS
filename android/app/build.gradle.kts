@@ -17,3 +17,8 @@ android {
     }
     kotlinOptions { jvmTarget = "1.8" }
 }
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16.1")
+}
