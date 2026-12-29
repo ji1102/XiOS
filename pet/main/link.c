@@ -85,8 +85,11 @@ static bool valid_result(uint8_t kind, const uint8_t *p)
 // 同一个可选写特征，格式 2 为可丢弃的手机画面，不是一次成长或计时命令。
 static int mirror_update(control_t *c, int64_t now, const uint8_t *p)
 {
+    // 0 留给旧版，1..1440 表示手机当地时间 00:00..23:59。
+    unsigned minute_code = p[11] | ((unsigned)p[12] << 8);
     if (p[1] >= 6 || p[2] > 3 || p[3] > 1 || p[8] > 5 || p[9] >= 11 ||
-        p[10] > 1 || p[11] || p[12] || p[13] || p[14] || p[15]) return 400;
+        p[10] > 1 || minute_code > 1440 || (!minute_code && p[13]) ||
+        p[13] >= 60 || p[14] || p[15]) return 400;
     if (!c->connection_ready) return 503;
     uint32_t close = 0;
     for (int i=0; i<4; i++) close |= (uint32_t)p[4+i] << (8*i);
@@ -94,6 +97,7 @@ static int mirror_update(control_t *c, int64_t now, const uint8_t *p)
         (control_screen(c,now) == SCREEN_PET || control_screen(c,now) == SCREEN_OFF))
         control_wake(c,now);
     c->mirror = (mirror_t){.since=now,.active=true,.spirit=p[1],.adult=p[2],
+        .timed=minute_code != 0, .local_second=minute_code ? (minute_code-1)*60 + p[13] : 0,
         .sleeping=p[3],.close=close,.flowers=p[8],.pose=p[9]};
     return 200;
 }

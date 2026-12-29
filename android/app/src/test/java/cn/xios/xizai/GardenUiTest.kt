@@ -1,7 +1,13 @@
 package cn.xios.xizai
 
+import android.animation.ValueAnimator
 import android.app.AlertDialog
 import android.bluetooth.*
+import android.content.Intent
+import cn.xios.xizai.companion.Spirit
+import java.time.LocalTime
+import java.time.ZoneOffset
+import java.util.TimeZone
 import java.util.UUID
 import android.view.View
 import android.view.ViewGroup
@@ -39,16 +45,71 @@ class GardenUiTest {
         check(control.isEnabled && control.performClick())
     }
 
+    private fun artOf(view: GardenView) = GardenView::class.java.getDeclaredField("art").let {
+        it.isAccessible = true
+        it.get(view) as GardenArt
+    }
+
+    private fun setLocalHour(hour: Int) {
+        val offset = Math.floorMod(hour - LocalTime.now(ZoneOffset.UTC).hour + 12, 24) - 12
+        TimeZone.setDefault(TimeZone.getTimeZone(ZoneOffset.ofHours(offset)))
+    }
+
+    private fun clockEvent(a: MainActivity, action: String) {
+        a.sendBroadcast(Intent(action))
+        ShadowLooper.idleMainLooper()
+    }
+
+    @Test fun daylightUpdatesStaticPreviewsAndFrozenActionWithoutReplayingIt() {
+        val zone = TimeZone.getDefault()
+        val scale = ValueAnimator.getDurationScale()
+        val setScale = ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType)
+        try {
+            setScale.invoke(null, 0f)
+            check(!ValueAnimator.areAnimatorsEnabled())
+            setLocalHour(12)
+            val ctrl = Robolectric.buildActivity(MainActivity::class.java).setup()
+            val a = ctrl.get()
+            val previews = views(a).filterIsInstance<GardenView>().map(::artOf)
+            val noon = previews.map { it.pixels.clone() }
+            setLocalHour(0)
+            clockEvent(a, Intent.ACTION_TIMEZONE_CHANGED)
+            check(previews.size == 6 && previews.indices.all { !previews[it].pixels.contentEquals(noon[it]) })
+            tap(a,"选择阳光  ·  熹仔")
+            tap(a,"小动作")
+            shadowOf(ShadowAlertDialog.getLatestAlertDialog()).clickOnItem(3)
+            ShadowLooper.idleMainLooper()
+            val live = artOf(views(a).filterIsInstance<GardenView>().single())
+            fun checkFrozen() {
+                val expected = GardenArt().draw(Spirit.SUN,null,GardenArt.Pose.PEEK,11,Daylight.localSecond()/60)
+                check(live.pixels.contentEquals(expected) && text(a,"相伴 0 天"))
+            }
+            checkFrozen()
+            setLocalHour(12)
+            clockEvent(a, Intent.ACTION_TIME_TICK)
+            checkFrozen()
+            ctrl.pause()
+            setLocalHour(0)
+            ctrl.resume()
+            checkFrozen()
+            tap(a,"换精灵")
+            setLocalHour(12)
+            clockEvent(a, Intent.ACTION_TIME_CHANGED)
+            check(previews.indices.all { previews[it].pixels.contentEquals(noon[it]) })
+            ctrl.pause().stop().destroy()
+        } finally {
+            TimeZone.setDefault(zone)
+            setScale.invoke(null, scale)
+        }
+    }
+
     @Test fun livePetStopsWhenHiddenAndManualTricksAreFree() {
         val ctrl = Robolectric.buildActivity(MainActivity::class.java).setup()
         val a = ctrl.get()
         tap(a,"选择阳光  ·  熹仔")
         ShadowLooper.idleMainLooper()
         val view = views(a).filterIsInstance<GardenView>().single()
-        val art = GardenView::class.java.getDeclaredField("art").let {
-            it.isAccessible = true
-            it.get(view) as GardenArt
-        }
+        val art = artOf(view)
         fun frames() = List(12) {
             ShadowLooper.idleMainLooper(125,TimeUnit.MILLISECONDS)
             art.pixels.contentHashCode()
@@ -265,15 +326,31 @@ class GardenUiTest {
     class ReadingGatt : ShadowBluetoothGatt() {
         @Implementation
         protected fun readCharacteristic(c: BluetoothGattCharacteristic) = readIncomingCharacteristic(c)
+
+        lateinit var connection: BluetoothGatt
+        val frames = mutableListOf<ByteArray>()
+        var reject: (ByteArray) -> Boolean = { false }
+
+        @Suppress("DEPRECATION")
+        override fun writeIncomingCharacteristic(c: BluetoothGattCharacteristic): Boolean {
+            val bytes = c.value
+            if (c.uuid.toString() == Protocol.CHAR_TOOL_UUID && bytes[0].toInt() == 2) {
+                frames.add(bytes.clone())
+                if (reject(bytes)) {
+                    check(frames.size <= 2) { "repeated rejected mirror frames" }
+                    gattCallback.onCharacteristicWrite(connection, c, 0x82)
+                    return true
+                }
+            }
+            return super.writeIncomingCharacteristic(c)
+        }
     }
 
+    private data class Board(val link: XizaiLink, val gatt: BluetoothGatt, val radio: ReadingGatt,
+                             val state: BluetoothGattCharacteristic, val display: BluetoothGattCharacteristic)
+
     @Suppress("DEPRECATION")
-    @Config(shadows = [ReadingGatt::class])
-    @Test fun connectedToolsWriteOnlyTheShownOutcome() {
-        val ctrl = Robolectric.buildActivity(MainActivity::class.java).setup()
-        val a = ctrl.get()
-        tap(a,"选择阳光  ·  熹仔")
-        tap(a,"工具")
+    private fun connect(a: MainActivity, reject: (ByteArray) -> Boolean = { false }): Board {
         val adapter = BluetoothAdapter.getDefaultAdapter()
         shadowOf(adapter).setEnabled(true)
         val address = "02:00:00:00:00:03"
@@ -294,12 +371,35 @@ class GardenUiTest {
         state.value = bytes
         characteristic(Protocol.CHAR_CMD_UUID,BluetoothGattCharacteristic.PROPERTY_WRITE)
         val display = characteristic(Protocol.CHAR_TOOL_UUID,BluetoothGattCharacteristic.PROPERTY_WRITE)
-        val radio = shadowOf(gatt)
+        val radio = shadowOf(gatt) as ReadingGatt
+        radio.connection = gatt
+        radio.reject = reject
         radio.addDiscoverableService(service)
         radio.notifyConnection(address)
         ShadowLooper.idleMainLooper()
+        return Board(link,gatt,radio,state,display)
+    }
+
+    private fun checkTime(frame: ByteArray) {
+        check(frame.size == 16 && frame[0].toInt() == 2)
+        val minute = (frame[11].toInt() and 255) + (frame[12].toInt() shl 8) - 1
+        check(minute in 0..1439 && frame[13].toInt() in 0..59)
+        check(frame[14].toInt() == 0 && frame[15].toInt() == 0)
+        check(Math.floorMod(Daylight.localSecond() - (minute * 60 + frame[13]), 86400) <= 1)
+    }
+
+    @Suppress("DEPRECATION")
+    @Config(shadows = [ReadingGatt::class])
+    @Test fun connectedToolsWriteOnlyTheShownOutcome() {
+        val ctrl = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = ctrl.get()
+        tap(a,"选择阳光  ·  熹仔")
+        tap(a,"工具")
+        val (link,gatt,radio,state,display) = connect(a)
+        val bytes = state.value
         check(text(a,"方屏同步已开启"))
         check(link.mirroring && display.value[0].toInt() == 2 && display.value[1].toInt() == 0)
+        checkTime(radio.frames.single())
         link.reconnectSaved()
         ShadowLooper.idleMainLooper()
         check(!radio.isClosed && link.mirroring)
@@ -311,6 +411,7 @@ class GardenUiTest {
         tap(a,"摸摸头")
         ShadowLooper.idleMainLooper()
         val petFrame = display.value
+        checkTime(petFrame)
         check(petFrame[0].toInt() == 2 && petFrame[1].toInt() == 3)
         check(petFrame[4].toInt() == 1 && petFrame[8].toInt() == 1 && petFrame[9].toInt() == 1)
         check(text(a,"亲密 1") && text(a,"花朵 1/5"))
@@ -331,6 +432,91 @@ class GardenUiTest {
         tap(a,"答案之书")
         ShadowLooper.idleMainLooper()
         check(radio.latestWrittenBytes.contentEquals(latest))
+        ctrl.pause().stop().destroy()
+    }
+
+    @Suppress("DEPRECATION")
+    @Config(shadows = [ReadingGatt::class])
+    @Test fun clockSyncIsQuietAndWaitsForActionsAndTimers() {
+        val ctrl = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = ctrl.get()
+        tap(a,"选择阳光  ·  熹仔")
+        val (link,_,radio,state) = connect(a)
+        val frames = radio.frames
+        checkTime(frames.single())
+        ShadowLooper.idleMainLooper(1,TimeUnit.SECONDS)
+        clockEvent(a, Intent.ACTION_TIME_TICK)
+        check(frames.size == 1)
+        tap(a,"摸摸头")
+        tap(a,"工具")
+        ShadowLooper.idleMainLooper()
+        val action = frames.last()
+        check(action[9].toInt() == GardenArt.Pose.PAT.ordinal && action[10].toInt() == 1)
+        clockEvent(a, Intent.ACTION_TIME_CHANGED)
+        check(frames.last() === action)
+        ShadowLooper.idleMainLooper(4,TimeUnit.SECONDS)
+        check(frames.size == 3 && frames.last()[10].toInt() == 0)
+        checkTime(frames.last())
+        ctrl.pause().resume()
+        ShadowLooper.idleMainLooper()
+        check(frames.size == 4 && frames.last()[10].toInt() == 0)
+        clockEvent(a, Intent.ACTION_TIMEZONE_CHANGED)
+        check(frames.size == 5 && frames.last()[10].toInt() == 0)
+        checkTime(frames.last())
+        fun phase(value: Int) {
+            state.value = state.value.clone().apply { this[1] = value.toByte() }
+            link.reconnectSaved()
+            ShadowLooper.idleMainLooper()
+        }
+        phase(1)
+        clockEvent(a, Intent.ACTION_TIME_CHANGED)
+        ctrl.pause().resume()
+        ShadowLooper.idleMainLooper()
+        check(frames.size == 5)
+        phase(0)
+        check(frames.size == 6 && frames.last()[10].toInt() == 0)
+        checkTime(frames.last())
+        ctrl.pause().stop().destroy()
+    }
+
+    @Suppress("DEPRECATION")
+    @Config(shadows = [ReadingGatt::class])
+    @Test fun legacyFallbackLastsOneConnectionAndKeepsToolsWorking() {
+        val ctrl = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = ctrl.get()
+        tap(a,"选择阳光  ·  熹仔")
+        fun timed(frame: ByteArray) = (11..15).any { frame[it].toInt() != 0 }
+        val old = connect(a, ::timed)
+        val frames = old.radio.frames
+        check(old.link.mirroring && old.link.legacyMirror && frames.size == 2)
+        checkTime(frames.first())
+        check(frames.last().contentEquals(frames.first().clone().apply { fill(0,11) }))
+        tap(a,"摸摸头")
+        ShadowLooper.idleMainLooper()
+        check(frames.size == 3 && !timed(frames.last()) && frames.last()[10].toInt() == 1)
+        tap(a,"设备")
+        check(text(a,"更新方屏固件后可同步昼夜"))
+        clockEvent(a, Intent.ACTION_TIME_CHANGED)
+        ShadowLooper.idleMainLooper(4,TimeUnit.SECONDS)
+        check(frames.size == 3)
+
+        old.link.disconnect(false)
+        val upgraded = connect(a)
+        checkTime(upgraded.radio.frames.single())
+        check(upgraded.link.mirroring && !upgraded.link.legacyMirror)
+
+        upgraded.link.disconnect(false)
+        val toolsOnly = connect(a) { true }
+        check(!toolsOnly.link.mirroring && toolsOnly.link.rejectedMirror)
+        check(text(a,"更新方屏固件后可跟随手机精灵和昼夜"))
+        tap(a,"家园")
+        tap(a,"打招呼")
+        ShadowLooper.idleMainLooper()
+        check(toolsOnly.radio.frames.size == 2)
+        tap(a,"工具")
+        tap(a,"掷硬币")
+        ShadowLooper.idleMainLooper()
+        check(toolsOnly.display.value.contentEquals(ToolResult.coin(text(a,"正面朝上")).encode(7)))
         ctrl.pause().stop().destroy()
     }
 

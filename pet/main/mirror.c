@@ -3,14 +3,44 @@
 
 static unsigned u16(const uint8_t *p) { return p[0] | (p[1]<<8); }
 
-// 七张表由 MakeSpirits.kt 一起生成。屏幕只解码所需帧，不在 RAM 解开整个图集。
+static const uint8_t *table(const uint8_t *atlas, int i)
+{
+    const uint8_t *offset = atlas + 4*i;
+    return atlas + (u16(offset) | (u16(offset+2)<<16));
+}
+
+// 与 Daylight.kt 相同。只在换景时改背景色表，前景和下方进度栏的色号保持不变。
+static void daylight(const uint8_t *sky, int minute)
+{
+    static const int start[] = {5*60, 8*60, 17*60, 19*60};
+    enum { FADE = 15 };
+    int next = 0;
+    while (next < 4 && minute >= start[next]) next++;
+    int blend = next < 4 ? minute - (start[next]-FADE) : 0;
+    if (blend < 0) blend = 0;
+    int phase = (next+3)%4;
+    // 与像素缓冲一样，仅渲染循环持有并写入此色表。
+    static int last = -1;
+    int key = phase*FADE + blend;
+    if (last == key) return;
+    last = key;
+    int count = *sky++;
+    for (int i=0; i<count; i++, sky+=12) {
+        const uint8_t *a = sky + 3*phase;
+        const uint8_t *b = sky + 3*(next%4);
+        uint32_t rgb = 0;
+        for (int k=0; k<3; k++) {
+            rgb = (rgb<<8) | ((a[k]*(FADE-blend) + b[k]*blend + FADE/2)/FADE);
+        }
+        palette[LILAC+1+i] = rgb;
+    }
+}
+
+// 前七张表为共享图集，第八张存每个背景色号的四组 RGB。每次仅解码当前帧。
 static void render(const uint8_t *atlas, int index)
 {
     const uint8_t *tables[7];
-    for (int i = 0; i < 7; i++) {
-        const uint8_t *offset = atlas + 4*i;
-        tables[i] = atlas + (u16(offset) | (u16(offset+2)<<16));
-    }
+    for (int i = 0; i < 7; i++) tables[i] = table(atlas,i);
     const uint8_t *frame = tables[1] + 10*u16(tables[0]+index*2);
     for (int b = 0; b < 5; b++) {
         const uint8_t *band = tables[2] + 10*u16(frame+2*b);
@@ -64,7 +94,10 @@ static void progress(const mirror_t *m)
 
 void mirror_scene(const mirror_t *m, const pet_t *p, int64_t now, const uint8_t *atlas)
 {
-    int64_t ticks = now > m->since ? (now-m->since)/125 : 0;
+    int64_t elapsed = now > m->since ? now-m->since : 0;
+    int64_t ticks = elapsed/125;
+    int minute = m->timed ? ((m->local_second + elapsed/1000) % 86400)/60 : 0;
+    daylight(table(atlas,7),minute);
     int pose = ticks < 24 ? m->pose : m->sleeping ? 3 : 0;
     int step = ticks%24;
     int index = ((m->spirit*4+m->adult)*11+pose)*24+step;

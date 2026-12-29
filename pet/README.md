@@ -34,7 +34,11 @@
 
 ## 方屏跟随手机
 
-安卓 0.2.4 在已完成认证且读到基础状态后，复用可选写特征 `6`。首个画面获得写入确认才显示「方屏已跟随手机」。旧工具固件拒绝格式 2 时本次连接停止发送画面，继续支持格式 1 的工具。连接时发送默认站姿或睡姿，之后按动作变化发送。断开时退出跟随，保留原有板端存档。普通命令和工具优先于排队中的画面。
+安卓 0.2.5 完成认证、读到待机状态后，复用可选写特征 `6`。首个画面获得写入确认才显示「方屏已跟随手机」。普通命令和工具优先于排队中的画面。断开时退出跟随，保留原有板端存档。
+
+昼夜版使用手机当地时间，05:00 晨曦、08:00 白天、17:00 晚霞、19:00 星夜。每个时段的最后 15 分钟按分钟混合背景颜色。每次收到画面都以手机时间为准，其余时间方屏用单调时钟推算，包括跨午夜。时间只保存在本次连接的内存里。手机回到前台、修改时间或时区后会校时。普通换分钟无需蓝牙写入。
+
+旧固件 `d828741` 拒绝带时间的帧时，手机在本次连接中改发旧帧，继续跟随动作。只支持工具的固件再次拒绝时，手机停止发送画面，保留工具功能。旧手机发来的全零时间字段固定使用夜景。
 
 [手机画面帧](../android/app/src/main/java/cn/xios/xizai/Mirror.kt)共 16 字节。类型 2 只改内存画面，不能改变计时、养成和绑定，不要求 rev。
 
@@ -45,18 +49,20 @@
 | 2、3 | 形态 0 未成年、1 亲密、2 陪伴、3 探索。睡眠标记 0 或 1 |
 | 4～7、8 | 亲密分（小端）、花朵数 0～5 |
 | 9、10 | 动作 0～10，依次为待机、摸头、招呼、睡眠、探索、打哈欠、伸懒腰、张望、偷看、揉脸、陪伴。手动唤醒标记 0 或 1 |
-| 11～15 | 保留，填零 |
+| 11～12 | 当地时间的日内分钟加一，小端，1～1440。0 表示旧帧 |
+| 13 | 秒数 0～59。旧帧填零 |
+| 14～15 | 保留，填零 |
 
-手机绘图代码通过 [MakeSpirits.kt](../android/tests/MakeSpirits.kt) 生成共享色表和分块去重的图集。C3 每次仅解码一帧。下列命令从仓库根目录运行，最后一条对照实际手机画布与 C 渲染器的 120 × 100 像素区域，单独生成带进度栏的[预览](../docs/方屏精灵.png)。
+手机绘图代码通过 [MakeSpirits.kt](../android/tests/MakeSpirits.kt) 生成共享色表和分块去重的图集。每个背景色号对应晨、昼、暮、夜四种颜色，前景精灵使用独立色号。C3 每次只解码一帧，换景只更新背景色表。修改画面后需一起生成 `spirits.dat` 和 `spirit_colors.inc`，再编译固件。下列命令从仓库根目录运行，最后一条对照实际手机画布与 C 渲染器的 120 × 100 像素区域，生成[方屏预览](../docs/方屏精灵.png)和[昼夜同步预览](../docs/昼夜同步.png)。
 
 ```powershell
 $src = "android/app/src/main/java/cn/xios/xizai"
 $j = "$env:IDF_PATH/components/json/cJSON"
-kotlinc "$src/companion/Growth.kt" "$src/GardenArt.kt" android/tests/MakeSpirits.kt -include-runtime -d "$env:TEMP/atlas.jar"
+kotlinc "$src/companion/Growth.kt" "$src/Daylight.kt" "$src/GardenArt.kt" android/tests/MakeSpirits.kt -include-runtime -d "$env:TEMP/atlas.jar"
 java -jar "$env:TEMP/atlas.jar" pet/main
 gcc -std=c11 -O2 -Ipet/main "-I$j" pet/main/pet.c pet/main/control.c pet/main/link.c pet/main/scene.c pet/main/idle.c pet/main/tool_scene.c pet/main/mirror.c "$j/cJSON.c" android/tests/mirror_peer.c -o "$env:TEMP/mirror-peer.exe"
-kotlinc "$src/companion/Growth.kt" "$src/GardenArt.kt" "$src/Mirror.kt" android/tests/MirrorTest.kt -include-runtime -d "$env:TEMP/mirror.jar"
-java -jar "$env:TEMP/mirror.jar" "$env:TEMP/mirror-peer.exe" pet/main/spirits.dat "$env:TEMP/spirits.png"
+kotlinc "$src/companion/Growth.kt" "$src/Daylight.kt" "$src/GardenArt.kt" "$src/Mirror.kt" android/tests/MirrorTest.kt -include-runtime -d "$env:TEMP/mirror.jar"
+java -jar "$env:TEMP/mirror.jar" "$env:TEMP/mirror-peer.exe" pet/main/spirits.dat "$env:TEMP/spirits.png" "$env:TEMP/daylight.png"
 ```
 
 ## 工具显示
@@ -89,7 +95,7 @@ java -jar "$env:TEMP/mirror.jar" "$env:TEMP/mirror-peer.exe" pet/main/spirits.da
 
 ## 花园版验收
 
-工具版 `b8d903a` 已由负责人确认可同步硬币。跟随版 `d828741` 的真机验收请先在安卓 0.2.4「家园」换一次精灵、摸一次头，比对爱心旁的数字与花朵，随后断开再重连。旧版独立花园可用网页或未开启跟随的客户端验证。
+使用安卓 0.2.5 和昼夜版固件，在「家园」确认两端天空、日月、山色及小屋亮灯一致。对照上方预览，检查分界前渐变、切回前台以及断开重连。换一次精灵、摸一次头，比对爱心旁的数字与花朵。断开后应恢复方屏独立花园。旧版独立花园也可用网页或未开启跟随的客户端验证。
 
 1. 免按键连接后观察五株小芽，空闲约 30 秒等气泡。网页默认打开「互动」，番茄钟在「工具」内。
 2. 通过 App 或网页回应邀请，第一次应开一朵花。连续点两次仍只计一次。新一轮邀请到来时，试试另一种回应。

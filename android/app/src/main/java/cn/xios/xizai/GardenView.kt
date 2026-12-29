@@ -24,6 +24,8 @@ class GardenView(context: Context, private val live: Boolean = false) : View(con
     // 只通知新动作，8 fps 动画由方屏在本地播放。
     internal var onMotion: ((GardenArt.Pose) -> Unit)? = null
     private var lastPose: GardenArt.Pose? = null
+    private var lastStep = 0
+    private var minuteOfDay = 0
 
     init {
         background = GradientDrawable().apply {
@@ -44,6 +46,7 @@ class GardenView(context: Context, private val live: Boolean = false) : View(con
         this.spirit = spirit
         this.adult = adult
         this.asleep = asleep
+        minuteOfDay = Daylight.localSecond() / 60
         play(pose)
     }
 
@@ -55,8 +58,16 @@ class GardenView(context: Context, private val live: Boolean = false) : View(con
         else paintFrame(pose, if (live) 11 else 0)
     }
 
+    // 时间变化只重画当前帧。禁用动画和选宠缩略图也能换景，不重新播放动作。
+    internal fun refreshDaylight(minute: Int) {
+        if (minute == minuteOfDay) return
+        minuteOfDay = minute
+        lastPose?.let { paintFrame(it, lastStep) }
+    }
+
     private fun paintFrame(pose: GardenArt.Pose, step: Int) {
-        bitmap.setPixels(art.draw(spirit,adult,pose,step),0,art.width,0,0,art.width,art.height)
+        lastStep = step
+        bitmap.setPixels(art.draw(spirit,adult,pose,step,minuteOfDay),0,art.width,0,0,art.width,art.height)
         invalidate()
     }
 

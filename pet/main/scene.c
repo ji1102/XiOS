@@ -2,13 +2,14 @@
 
 // 逻辑画布只存色号。上屏时把每个点放大为 2×2，再转换成 RGB565。
 uint8_t pixels[SIDE][SIDE];
-const uint32_t palette[] = {
+uint32_t palette[] = {
     0x191932, 0x242143, 0x35305c, 0x50477c, 0x100f25, 0x271c32, 0x723b37,
     0xffffff, 0xfff6e5, 0xffdfb7, 0xebac83, 0xff8982, 0xf25355,
     0xf58032, 0xffbd28, 0xffef80, 0x87f5d0, 0x259991, 0x304678, 0xbeb8f6,
     #include "spirit_colors.inc"
 };
 const int palette_size = sizeof palette / sizeof palette[0];
+_Static_assert(sizeof palette / sizeof palette[0] <= 256, "palette must fit an 8-bit pixel");
 
 static void sky(int lv, int beat, int jump)
 {

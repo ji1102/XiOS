@@ -11,7 +11,7 @@ import android.widget.*
 import cn.xios.xizai.companion.*
 import java.time.Clock
 
-/** 手机主页、独立存档与手记。只向方屏发送形象、进度和动作编号。 */
+/** 手机主页、独立存档与手记。只向方屏发送形象、进度、动作编号和本地日内时间。 */
 internal class GardenPages(
     private val ui: MainActivity,
     private val mirrorTrick: (Int) -> Unit,
@@ -27,6 +27,7 @@ internal class GardenPages(
     private var nextCheck = 0L
     private val home = stack()
     private val selection = stack()
+    private val previews = mutableListOf<GardenView>()
     val book = stack()
     val page = stack()
     private val board = label("", 13, ui.mintColor).apply { visibility = View.GONE }
@@ -107,7 +108,7 @@ internal class GardenPages(
         scene.setPlaying(false)
         home.visibility = View.GONE
         selection.visibility = View.VISIBLE
-        if (selection.childCount != 0) return
+        if (selection.childCount != 0) return refreshDaylight()
         selection.line(label("想和谁一起长大？",22,ui.textMain,true))
         selection.line(label("每只精灵有自己的手记，随时可以换回来。",13,ui.textSub),5)
         Spirit.values().toList().chunked(2).forEach { pair ->
@@ -115,7 +116,10 @@ internal class GardenPages(
                 pair.forEachIndexed { index, spirit ->
                     val title = "${spirit.element}  ·  ${spirit.nameZh}"
                     val tile = stack().apply {
-                        line(GardenView(ui).apply { show(spirit,null,GardenArt.Pose.IDLE) })
+                        val preview = GardenView(ui)
+                        preview.show(spirit,null,GardenArt.Pose.IDLE)
+                        previews.add(preview)
+                        line(preview)
                         line(label(title,15,ui.textMain,true).apply { gravity = Gravity.CENTER },4)
                         contentDescription = "选择$title"
                         isFocusable = true
@@ -146,8 +150,16 @@ internal class GardenPages(
 
     fun setActive(value: Boolean) {
         active = value
+        if (value) refreshDaylight()
         scene.setPlaying(active && !choosing)
         if (value) onVisible()
+    }
+
+    fun refreshDaylight() {
+        if (!active) return
+        val minute = Daylight.localSecond() / 60
+        if (choosing) previews.forEach { it.refreshDaylight(minute) }
+        else scene.refreshDaylight(minute)
     }
 
     fun onVisible() {

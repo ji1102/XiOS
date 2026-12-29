@@ -40,8 +40,13 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
     internal val supportsTools get() = ready && toolChar != null
     private var pendingTool: ByteArray? = null
     private var pendingMirror: ByteArray? = null
-    private var writingMirror = false
-    private var rejectedMirror = false
+    private var pendingClock: Mirror? = null
+    private var actionUntil = 0L
+    private var writingMirror: ByteArray? = null
+    internal var legacyMirror = false
+        private set
+    internal var rejectedMirror = false
+        private set
     internal var mirroring = false
         private set
     private var toolDeadline = 0L
@@ -188,7 +193,10 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         toolChar = null
         pendingTool = null
         pendingMirror = null
-        writingMirror = false
+        pendingClock = null
+        actionUntil = 0L
+        writingMirror = null
+        legacyMirror = false
         rejectedMirror = false
         mirroring = false
         revision = null
@@ -223,10 +231,22 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
     internal fun sendMirror(frame: ByteArray) {
         if (!supportsTools || rejectedMirror) return
         pendingMirror = frame
+        pendingClock = null
+        scheduleMirror()
+    }
+
+    internal fun syncClock(pet: Mirror) {
+        // 待发的动作已携带时间，校时不能覆盖动作或它的唤醒标志。
+        if (!supportsTools || legacyMirror || rejectedMirror || pendingMirror != null) return
+        pendingClock = pet
+        scheduleMirror()
+    }
+
+    private fun scheduleMirror() {
         // onState 也会触发首帧。等待当前读回调跑完，不并发发起 GATT 请求。
         val gen = connGen
         main.post {
-            if (gen == connGen && !busy && pendingMirror != null)
+            if (gen == connGen && !busy && (pendingMirror != null || pendingClock != null))
                 revision?.let { dispatchPending(it) }
         }
     }
@@ -340,13 +360,24 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
                     if (gen != connGen) return@post
                     main.removeCallbacks(opTimeoutTask)
                     busy = false
-                    if (writingMirror) {
-                        writingMirror = false
+                    val sent = writingMirror
+                    if (sent != null) {
+                        writingMirror = null
                         mirroring = status == BluetoothGatt.GATT_SUCCESS
-                        // 只支持工具的固件拒绝格式 2。保留原有工具与花园读取。
-                        if (!mirroring) {
-                            rejectedMirror = true
-                            pendingMirror = null
+                        if (mirroring) {
+                            val pose = sent[9].toInt()
+                            actionUntil = if (pose == GardenArt.Pose.IDLE.ordinal || pose == GardenArt.Pose.SLEEP.ordinal)
+                                0L else SystemClock.elapsedRealtime() + GardenMotion.ACTION_FRAMES * GardenMotion.FRAME_MS
+                        } else if (status == 0x82) {
+                            // C3 用 0x82 拒绝帧格式，0x81 表示暂忙。仅在本次连接降级一次。
+                            pendingClock = null
+                            if (!legacyMirror) {
+                                legacyMirror = true
+                                if (pendingMirror == null) pendingMirror = sent
+                            } else {
+                                rejectedMirror = true
+                                pendingMirror = null
+                            }
                         }
                     } else if (c.uuid == toolChar?.uuid) {
                         if (status != BluetoothGatt.GATT_SUCCESS) cb.onToolError()
@@ -397,6 +428,10 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
             }
             val changed = revision != state.rev
             revision = state.rev
+            if (state.phase != 0) {
+                pendingMirror = null
+                pendingClock = null
+            }
             cb.onState(state)
             val garden = gardenChar
             if (garden == null || changed) cb.onGarden(garden != null, null)
@@ -420,10 +455,16 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         } else if (tool != null && SystemClock.elapsedRealtime() <= toolDeadline &&
             Protocol.matchesRevision(tool, rev)) writeCmd(tool, toolChar)
         else if (!busy && !rejectedMirror && supportsTools) {
-            val frame = pendingMirror ?: return
+            // 计时命令和工具优先。纯校时等方屏播完动作再由状态轮询发出。
+            val frame = pendingMirror
+            if (frame == null && SystemClock.elapsedRealtime() < actionUntil) return
+            val bytes = frame ?: pendingClock?.frame() ?: return
             pendingMirror = null
-            writingMirror = true
-            writeCmd(frame,toolChar)
+            pendingClock = null
+            if (legacyMirror) bytes.fill(0, 11)
+            else if (frame != null) Mirror.setTime(bytes, Daylight.localSecond())
+            writingMirror = bytes
+            writeCmd(bytes,toolChar)
         }
     }
 
@@ -453,8 +494,8 @@ class XizaiLink(private val ctx: Context, private val cb: Listener) {
         if (!ok) {
             main.removeCallbacks(opTimeoutTask)
             busy = false
-            if (writingMirror) {
-                writingMirror = false
+            if (writingMirror != null) {
+                writingMirror = null
                 mirroring = false
             } else if (c === toolChar) cb.onToolError() else cb.onCommandError("发送失败，请稍后重试")
         }

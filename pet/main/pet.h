@@ -41,5 +41,5 @@ bool pet_command(pet_t *p, int64_t ms, enum pet_cmd cmd);
 bool valid_settings(settings_t settings);
 void scene(const pet_t *p, int64_t ms, idle_frame_t idle_f);
 extern uint8_t pixels[SIDE][SIDE];
-extern const uint32_t palette[];
+extern uint32_t palette[];
 extern const int palette_size;

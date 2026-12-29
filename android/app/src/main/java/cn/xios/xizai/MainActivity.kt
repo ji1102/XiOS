@@ -41,6 +41,16 @@ class MainActivity : Activity(), XizaiLink.Listener {
     private lateinit var deviceGarden: TextView
     private var selectedTab = 0
     private var foreground = false
+    private var zoneOffset = TimeZone.getDefault().getOffset(System.currentTimeMillis())
+    private val clockReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            garden.refreshDaylight()
+            // 方屏自行走时。正常跨分钟只更新手机，夏令时切换也需要给方屏校时。
+            val offset = TimeZone.getDefault().getOffset(System.currentTimeMillis())
+            if (intent.action != Intent.ACTION_TIME_TICK || offset != zoneOffset) syncClock()
+            zoneOffset = offset
+        }
+    }
     private val homeTick = object : Runnable {
         override fun run() {
             if (selectedTab == 0 && hasWindowFocus()) garden.onVisible()
@@ -96,10 +106,17 @@ class MainActivity : Activity(), XizaiLink.Listener {
             prefs.edit().putBoolean("history_separated", true).apply()
         }
         buildUi()
+        val clockFilter = IntentFilter(Intent.ACTION_TIME_TICK).apply {
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(clockReceiver, clockFilter, RECEIVER_NOT_EXPORTED)
+        else registerReceiver(clockReceiver, clockFilter)
         if (hasBlePerms() && link.savedAddress() != null) link.reconnectSaved()
     }
 
     override fun onDestroy() {
+        unregisterReceiver(clockReceiver)
         super.onDestroy()
         link.release()
     }
@@ -114,6 +131,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
         foreground = true
         renderStats(LocalDate.now())
         garden.setActive(selectedTab == 0)
+        syncClock()
         scroll.postDelayed(homeTick, 60_000)
     }
 
@@ -304,7 +322,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
         addView(cSet)
 
         val cDev = card().apply {
-            addView(sectionTitle("蓝牙方屏  ·  0.2.4"))
+            addView(sectionTitle("蓝牙方屏  ·  0.2.5"))
             savedDevText = TextView(this@MainActivity).apply { textSize = 13f; setTextColor(textSub); setPadding(0, 0, 0, dp(8)) }
             addView(savedDevText)
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
@@ -488,9 +506,10 @@ class MainActivity : Activity(), XizaiLink.Listener {
     }
 
     override fun onState(state: Protocol.XizaiState) {
-        val first = curState == null
+        val previous = curState
+        val first = previous == null
         curState = state
-        if (first) garden.snapshot?.let { mirrorPet(it.frame()) }
+        if (state.phase == 0 && previous?.phase != 0) garden.snapshot?.let { mirrorPet(it.frame()) }
         timerText.text = String.format(Locale.US, "%02d:%02d", state.remainingSec / 60, state.remainingSec % 60)
         val pName = when (state.phase) { 1 -> "专注中"; 2 -> "休息中"; else -> "待机中" }
         phaseText.text = buildString {
@@ -517,6 +536,7 @@ class MainActivity : Activity(), XizaiLink.Listener {
             val cue = garden?.cue?.takeIf { it != Protocol.Cue.QUIET }?.label
             this.garden.boardStatus(if (cue == null) "方屏已跟随手机" else "方屏 · $cue")
             deviceGarden.text = "方屏跟随手机\n${phone.summary}" +
+                (if (link.legacyMirror) "\n更新方屏固件后可同步昼夜。" else "") +
                 (garden?.let { "\n断开后使用方屏独立存档 · 亲密度 ${it.affinity} · 花朵 ${it.flowers}/5" } ?: "")
             return
         }
@@ -526,12 +546,17 @@ class MainActivity : Activity(), XizaiLink.Listener {
             else -> "方屏 · ${garden.cue.label}   亲密度 ${garden.affinity}   花朵 ${garden.flowers}/5"
         }
         this.garden.boardStatus(msg)
-        deviceGarden.text = msg + if (garden != null)
-            "\n外形 ${garden.stage}/5 · 有效摸头 ${garden.pats} 次 · 招呼 ${garden.waves} 次" else ""
+        deviceGarden.text = msg + (if (garden != null)
+            "\n外形 ${garden.stage}/5 · 有效摸头 ${garden.pats} 次 · 招呼 ${garden.waves} 次" else "") +
+            (if (link.rejectedMirror) "\n更新方屏固件后可跟随手机精灵和昼夜。" else "")
     }
 
     internal fun mirrorPet(frame: ByteArray) {
-        if (curState != null) link.sendMirror(frame)
+        if (curState?.phase == 0) link.sendMirror(frame)
+    }
+
+    private fun syncClock() {
+        if (curState?.phase == 0) garden.snapshot?.let { link.syncClock(it) }
     }
 
     internal fun showTool(result: ToolResult) {

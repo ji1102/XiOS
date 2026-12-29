@@ -12,7 +12,7 @@ internal class Mirror(private val spirit: Spirit, growth: Growth, private val sl
     val summary get() = "${spirit.nameZh}   ·   $stats"
 
     fun frame(pose: GardenArt.Pose = if (sleeping) GardenArt.Pose.SLEEP else GardenArt.Pose.IDLE,
-              wake: Boolean = false) = ByteArray(16).apply {
+              wake: Boolean = false, localSecond: Int = Daylight.localSecond()) = ByteArray(16).apply {
         this[0] = 2
         this[1] = spirit.ordinal.toByte()
         this[2] = (adult?.let { it.ordinal + 1 } ?: 0).toByte()
@@ -21,5 +21,17 @@ internal class Mirror(private val spirit: Spirit, growth: Growth, private val sl
         this[8] = flowers.toByte()
         this[9] = pose.ordinal.toByte()
         this[10] = if (wake) 1 else 0
+        setTime(this, localSecond)
+    }
+
+    companion object {
+        // 分钟加一，区分午夜与旧版的全零尾部。排队后的帧也可在写出前校时。
+        fun setTime(frame: ByteArray, localSecond: Int) {
+            require(localSecond in 0 until 86_400)
+            val code = localSecond / 60 + 1
+            frame[11] = code.toByte()
+            frame[12] = (code ushr 8).toByte()
+            frame[13] = (localSecond % 60).toByte()
+        }
     }
 }

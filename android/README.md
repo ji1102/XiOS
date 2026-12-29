@@ -1,8 +1,8 @@
-# 熹仔安卓测试版 0.2.4
+# 熹仔安卓测试版 0.2.5
 
-[下载 APK](apk/XiZai-v0.2.4.apk) · [精灵预览](../docs/精灵花园.png) · [核心规则](../docs/宠物核心系统.md)
+[下载 APK](apk/XiZai-v0.2.5.apk) · [昼夜预览](../docs/昼夜同步.png) · [核心规则](../docs/宠物核心系统.md)
 
-安卓 8 及以上。登录私有仓库后点 **Download raw file**，也可以从电脑复制到手机。与 0.2.3 的包名、签名和权限一致，版本代码升至 10。请保留旧版，直接覆盖安装。手机离线使用无需升级方屏。真机覆盖安装待验证。
+安卓 8 及以上。登录私有仓库后点 **Download raw file**，也可以从电脑复制到手机。与 0.2.4 的包名、签名和权限一致，版本代码升至 11。请保留旧版，直接覆盖安装。手机离线使用无需升级方屏。真机覆盖安装待验证。
 
 ## 不接方屏也能玩
 
@@ -19,7 +19,9 @@
 
 ## 方屏同步
 
-**宠物**　使用 0.2.4 和 `d828741` 固件。连接后回「家园」，选中精灵并看到「方屏已跟随手机」，方屏就会使用同一只精灵和成年形态。手机发送动作编号，方屏本地播放，起始时刻会有蓝牙延迟。方屏上部取手机花园的中间部分，底部显示亲密和五株花苗。方屏邀请、计时和工具会临时占用部分画面。
+**昼夜**　0.2.5 的家园和选宠画面按手机当地时间自动变化，无需定位或联网。05:00 进入晨曦，08:00 转白天，17:00 转晚霞，19:00 进入星夜。每个分界前 15 分钟按分钟渐变。换景不会改变作息、亲密或成长。关闭系统动画仍可换景。
+
+**方屏**　两端同步换景需配套的[昼夜固件](../pet/README.md#方屏跟随手机)。连接后回「家园」，选中精灵并看到「方屏已跟随手机」。手机发送动作编号和当地时间，方屏本地播放并自行走时，起始时刻会有蓝牙延迟。上部取手机花园中间部分，底部显示亲密和五株花苗。方屏邀请、计时和工具会临时占用部分画面。旧固件 `d828741` 仍可跟随精灵，背景固定，升级提示在「设备」页。
 
 **进度**　亲密取当前精灵手记的亲密分。亲密、陪伴和探索的有效分数合计达到 1、3、7、15、30 时，分别开放一朵花。沿用每条路线每天 3 次的上限。切换精灵时一起切换，重连不会加分。断线回到方屏自己的养成记录。手机不发送聊天内容或手记。
 
@@ -100,9 +102,9 @@ java -jar "$env:TEMP/xizai-test.jar" "$env:TEMP/xizai-peer.exe"
 
 ```powershell
 $src = "android/app/src/main/java/cn/xios/xizai"
-kotlinc "$src/companion" "$src/GardenArt.kt" "$src/AtHome.kt" android/tests/PocketTest.kt -include-runtime -d "$env:TEMP/xizai-pocket.jar"
+kotlinc "$src/companion" "$src/Daylight.kt" "$src/GardenArt.kt" "$src/AtHome.kt" android/tests/PocketTest.kt -include-runtime -d "$env:TEMP/xizai-pocket.jar"
 java -jar "$env:TEMP/xizai-pocket.jar" "$env:TEMP/xizai-garden.png"
-kotlinc "$src/companion" "$src/GardenArt.kt" "$src/GardenMotion.kt" "$src/Protocol.kt" "$src/BookPages.kt" "$src/PocketGames.kt" android/tests/MotionToolsTest.kt -include-runtime -d "$env:TEMP/xizai-motion.jar"
+kotlinc "$src/companion" "$src/Daylight.kt" "$src/GardenArt.kt" "$src/GardenMotion.kt" "$src/Protocol.kt" "$src/BookPages.kt" "$src/PocketGames.kt" android/tests/MotionToolsTest.kt -include-runtime -d "$env:TEMP/xizai-motion.jar"
 java -jar "$env:TEMP/xizai-motion.jar"
 kotlinc "$src/GardenLots.kt" "$src/Readings.kt" "$src/FolkGames.kt" android/tests/FolkGamesTest.kt -include-runtime -d "$env:TEMP/xizai-folk.jar"
 java -jar "$env:TEMP/xizai-folk.jar"
@@ -121,4 +123,4 @@ kotlinc @data android/tests/MakeToolText.kt -include-runtime -d "$env:TEMP/text.
 java -jar "$env:TEMP/text.jar" "$env:NOTO_SC_MEDIUM" pet/main/tool_text.h
 ```
 
-[界面测试](app/src/test/java/cn/xios/xizai/GardenUiTest.kt) 使用 JUnit 4 和 Robolectric 4.16.1 模拟 Android 15。可在 Android Studio 运行，或在 android 目录执行 `gradle :app:testDebugUnitTest`。本次用本地 Kotlin 编译器与 JUnitCore 直接运行，八个测试均通过。模拟 GATT 检查硬币实际写入值、连续翻页和计时中禁发，配对记录使用合成数据。实际连接和真机渲染需单独确认。
+[界面测试](app/src/test/java/cn/xios/xizai/GardenUiTest.kt) 使用 JUnit 4 和 Robolectric 4.16.1 模拟 Android 15。可在 Android Studio 运行，或在 android 目录执行 `gradle :app:testDebugUnitTest`。本次用本地 Kotlin 编译器和 JDK 25 的 JUnitCore 运行，11 个测试通过。新增的三项覆盖静态预览和禁动画时换景、校时避让动作及计时、旧板回退和重连。配对记录使用合成数据。实际连接和真机渲染需单独确认。
