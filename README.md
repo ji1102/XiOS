@@ -4,7 +4,7 @@
 
 项目主线为 `main`。续做前先看[进度](docs/进度.md)，从最新主线创建短期任务分支，评审目标为 `main`。
 
-[下载安卓 0.2.5 测试包](android/apk/XiZai-v0.2.5.apk) · [使用说明](android/README.md) · [手机养成核心](docs/宠物核心系统.md)
+[下载安卓 0.2.5 测试包](https://github.com/ji1102/XiOS/releases/download/v0.2.5/XiZai-v0.2.5.apk) · [使用说明](android/README.md) · [手机养成核心](docs/宠物核心系统.md)
 
 熹仔的家搬到手机上了。第一次打开，选一只自然精灵就能开始。没有电脑、网络和方屏也能相处。换精灵不会丢掉之前的手记。
 
